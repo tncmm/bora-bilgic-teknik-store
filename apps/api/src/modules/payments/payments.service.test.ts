@@ -833,6 +833,39 @@ describe('PaymentsService.getStatus', () => {
     });
   });
 
+  it('bayat PENDING denemesini okurken sonlandirir ve stoğu serbest birakir', async () => {
+    const repository = createRepository();
+    repository.findAttemptStatus.mockResolvedValue({
+      ...baseAttempt,
+      status: 'PENDING',
+      createdAt: new Date(Date.now() - 60 * 60 * 1000), // 1 saat once (pencere 30 dk)
+    });
+    const service = new PaymentsService(repository as never);
+
+    const result = await service.getStatus(baseAttempt.merchantOid, 'test-token');
+
+    expect(repository.settleAttempt).toHaveBeenCalledWith(
+      baseAttempt.merchantOid,
+      expect.objectContaining({ status: 'EXPIRED' }),
+    );
+    expect(result.status).toBe('expired');
+  });
+
+  it('taze PENDING denemesini sonlandirmadan raporlar', async () => {
+    const repository = createRepository();
+    repository.findAttemptStatus.mockResolvedValue({
+      ...baseAttempt,
+      status: 'PENDING',
+      createdAt: new Date(),
+    });
+    const service = new PaymentsService(repository as never);
+
+    const result = await service.getStatus(baseAttempt.merchantOid, 'test-token');
+
+    expect(repository.settleAttempt).not.toHaveBeenCalled();
+    expect(result.status).toBe('pending');
+  });
+
   it('belongsToAccount bayragini talep eden kullaniciyla eslestirir', async () => {
     const repository = createRepository();
     repository.findAttemptStatus.mockResolvedValue({ ...baseAttempt, userId: 'user-1' });

@@ -88,7 +88,9 @@ const envSchema = z.object({
   // dolmuş sayılıp rezerve ettikleri stoğu iade eder.
   PAYMENT_WINDOW_MINUTES: positiveIntWithDefault(30),
   // Bayat ödeme denemelerini temizleyen arka plan sweep'inin periyodu.
-  SWEEP_INTERVAL_MINUTES: positiveIntWithDefault(10),
+  // 2 dk: terk edilen check-out'lar stogu en gec ~32 dk (odeme penceresi
+  // 30 dk + sweep) sonra acar; daha uzun sweep stogu gereksiz kilitler.
+  SWEEP_INTERVAL_MINUTES: positiveIntWithDefault(2),
   // PayTR'a giden isteklerin zaman aşımı (ms).
   PAYTR_TIMEOUT_MS: positiveIntWithDefault(15_000),
   // Çerez secure bayrağı için zorunlu override: '1' her zaman secure, '0'

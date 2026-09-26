@@ -402,6 +402,20 @@ export class PaymentsService {
       throw new AppError('Odeme denemesi bulunamadi.', 404);
     }
 
+    // Bayat PENDING denemesini okuma aninda sona erdir: musteri basarili
+    // olamayan odemesinin durumunu kontrol ettiginde stogu aninda serbest
+    // kalir (10-2 dk sweep'i beklemeye gerek kalmadan).
+    if (attempt.status === 'PENDING' && attempt.createdAt) {
+      const ageMs = Date.now() - new Date(attempt.createdAt).getTime();
+      if (Number.isFinite(ageMs) && ageMs > PAYMENT_WINDOW_MS) {
+        await this.repository.settleAttempt(merchantOid, {
+          status: 'EXPIRED',
+          reason: 'Odeme suresi doldugu icin deneme sona erdirildi.',
+        });
+        attempt.status = 'EXPIRED';
+      }
+    }
+
     const order = await this.repository.findOrderByPaymentRef(merchantOid);
     let trackingUrl: string | undefined;
     if (attempt.trackingTokenEncrypted) {
