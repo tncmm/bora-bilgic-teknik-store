@@ -84,6 +84,9 @@ const envSchema = z.object({
   RATE_LIMIT_LOGOUT_MAX: positiveIntWithDefault(30),
   RATE_LIMIT_CHECKOUT_MAX: positiveIntWithDefault(20),
   RATE_LIMIT_SUPPORT_MAX: positiveIntWithDefault(5),
+  // Token'li siparis takibi uzerinden iade talebi olusturma (public uctur;
+  // takip token'i sızsa bile sınırsız iade satırı üretilemesin).
+  RATE_LIMIT_REFUND_REQUEST_MAX: positiveIntWithDefault(10),
   // Ödeme penceresi: bu süre içinde tamamlanmayan PaymentAttempt'lar süresi
   // dolmuş sayılıp rezerve ettikleri stoğu iade eder.
   PAYMENT_WINDOW_MINUTES: positiveIntWithDefault(30),
@@ -103,6 +106,36 @@ const envSchema = z.object({
 });
 
 const parsed = envSchema.parse(process.env);
+
+/**
+ * Production'da bilinen placeholder/bağımsız-değişkensiz JWT sırları ölümcül
+ * olur: bu değerlerle imzalanan token'ları herkes üretebilir. .env.example ve
+ * CI'daki örnek değerleri açıkça listeleyip boot'ta reddediyoruz; zayıf
+ * (kısa) sırlar da kabul edilmez. Development/test etkilenmez.
+ */
+const KNOWN_PLACEHOLDER_SECRETS = new Set([
+  'replace-with-a-long-random-string',
+  'replace-with-a-different-long-random-string',
+  'github-actions-access-secret',
+  'github-actions-refresh-secret',
+]);
+
+if (parsed.NODE_ENV === 'production') {
+  const weakSecrets = [
+    { name: 'JWT_ACCESS_SECRET', value: parsed.JWT_ACCESS_SECRET },
+    { name: 'JWT_REFRESH_SECRET', value: parsed.JWT_REFRESH_SECRET },
+  ].filter(
+    ({ value }) => value.length < 32 || KNOWN_PLACEHOLDER_SECRETS.has(value),
+  );
+
+  if (weakSecrets.length > 0) {
+    throw new Error(
+      `Production ortamında zayıf/örnek JWT sırları reddedildi: ` +
+        `${weakSecrets.map(({ name }) => name).join(', ')}. ` +
+        `Her biri için en az 32 karakterlik rastgele bir değer üretin (örn. node -e "console.log(require('crypto').randomBytes(48).toString('hex'))").`,
+    );
+  }
+}
 
 // COOKIE_SECURE açıkça verilmişse kazanır; verilmediyse production/https türevi.
 const secureCookies =

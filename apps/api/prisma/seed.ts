@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { OrderStatus, PrismaClient, Role } from '@prisma/client';
 
 import { encryptBillingIdentity } from '../src/lib/crypto.js';
+import { BCRYPT_COST } from '../src/lib/password.js';
 
 const prisma = new PrismaClient();
 
@@ -1088,7 +1089,7 @@ async function upsertProducts() {
 }
 
 async function upsertUsers() {
-  const passwordHash = await bcrypt.hash('Password123!', 10);
+  const passwordHash = await bcrypt.hash('Password123!', BCRYPT_COST);
 
   for (const user of demoUsers) {
     await prisma.user.upsert({
@@ -1096,9 +1097,11 @@ async function upsertUsers() {
       update: {
         firstName: user.firstName,
         lastName: user.lastName,
-        passwordHash,
         role: user.role,
-        emailVerified: true,
+        // passwordHash ve emailVerified update bloğunda bilerek yok: seed'in
+        // production'da yanlışlıkla çalıştırılması, README'de dokümante edilen
+        // demo şifresiyle mevcut (potansiyel admin) hesapların şifresini
+        // ezmemeli. Şifre yalnızca ilk oluşturmada atanır.
       },
       create: {
         firstName: user.firstName,
@@ -1303,6 +1306,17 @@ async function seedOrders() {
 }
 
 async function main() {
+  // Seed demo veri üretir ve demo şifreler içerir; production'a karşı
+  // yanlışlıkla çalıştırılması (deploy sırasında, cronda vb.) hesap şifreleri
+  // ve veriler üzerinde istenmeyen yazımlar yapabilir. Açıkça izin
+  // verilmedikçe (SEED_ALLOW_PRODUCTION=1) production'da dur.
+  if (process.env.NODE_ENV === 'production' && process.env.SEED_ALLOW_PRODUCTION !== '1') {
+    throw new Error(
+      'Seed, NODE_ENV=production ortamına karşı çalıştırılamaz. ' +
+        'Gerçekten gerekliyse SEED_ALLOW_PRODUCTION=1 ile çalıştırın.',
+    );
+  }
+
   await upsertCategories();
   await upsertSiteSettings();
   await upsertCampaigns();

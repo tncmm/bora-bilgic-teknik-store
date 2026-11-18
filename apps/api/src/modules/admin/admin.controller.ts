@@ -90,6 +90,11 @@ export class AdminController {
     res.json(orders);
   };
 
+  getOrderDetail = async (req: Request, res: Response) => {
+    const order = await this.service.getOrderDetail(String(req.params.id));
+    res.json(order);
+  };
+
   updateOrderStatus = async (req: Request, res: Response) => {
     const order = await this.service.updateOrderStatus(String(req.params.id), req.body);
     res.json(order);

@@ -1,10 +1,12 @@
-import nodemailer from 'nodemailer';
+// nodemailer 10 kendi tip tanımlarını kaldırdı; @types/nodemailer v8 named
+// export kullandığı için namespace-qualified tip yerine adıyla import edilir.
+import nodemailer, { type Transporter } from 'nodemailer';
 
 import { env } from '../../config/env.js';
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
-function getTransporter(): nodemailer.Transporter | null {
+function getTransporter(): Transporter | null {
   if (transporter) return transporter;
 
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = env;

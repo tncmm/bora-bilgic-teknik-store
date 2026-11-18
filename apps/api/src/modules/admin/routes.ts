@@ -40,6 +40,9 @@ router.delete('/products/:id', controller.deleteProduct);
 router.patch('/products/:id/sale-status', controller.updateSaleStatus);
 router.patch('/products/:id/bestseller-status', controller.updateBestsellerStatus);
 router.get('/orders', controller.listOrders);
+// Tek sipariş detayı: tam TC kimlik numarası yalnızca burada deşifre edilir
+// (liste yanıtında minimizasyon için yalnızca son 4 hane döner).
+router.get('/orders/:id', controller.getOrderDetail);
 router.post('/orders/:id/invoice', largeJsonBody, controller.uploadOrderInvoice);
 router.post('/orders/:id/refunds', controller.refundOrder);
 router.patch('/orders/:id', controller.updateOrderStatus);

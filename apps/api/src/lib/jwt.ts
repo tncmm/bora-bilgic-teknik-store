@@ -25,10 +25,15 @@ export function signRefreshToken(payload: TokenPayload) {
   });
 }
 
+// Yalnızca HMAC-SHA256 kabul edilir: verify'e algoritma sabitlemek, ileride
+// asimetrik bir anahtar tipine geçildiğinde ortaya çıkabilecek algortima
+// karışıklığı (RS256/HS256 confusion) sınıfındaki saldırıları imkansız kılar.
+const JWT_ALGORITHMS: jwt.VerifyOptions['algorithms'] = ['HS256'];
+
 export function verifyAccessToken(token: string) {
-  return jwt.verify(token, env.JWT_ACCESS_SECRET) as TokenPayload;
+  return jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: JWT_ALGORITHMS }) as TokenPayload;
 }
 
 export function verifyRefreshToken(token: string) {
-  return jwt.verify(token, env.JWT_REFRESH_SECRET) as TokenPayload;
+  return jwt.verify(token, env.JWT_REFRESH_SECRET, { algorithms: JWT_ALGORITHMS }) as TokenPayload;
 }

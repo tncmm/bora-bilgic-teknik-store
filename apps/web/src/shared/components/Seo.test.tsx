@@ -90,6 +90,25 @@ describe('Seo', () => {
     expect(JSON.parse(script?.textContent ?? '{}').offers.availability).toBe('https://schema.org/OutOfStock');
   });
 
+  it('JSON-LD içindeki </script> dizisi script tag\'ini kıramaz', () => {
+    // Saldırı senaryosu: admin verisinde (ürün adı vb.) "</script><script>"
+    // bulunan bir değer, escape edilmediği takdirde JSON-LD bloğundan
+    // kırılıp storefront'ta stored XSS çalıştırır.
+    const malicious = buildBreadcrumbJsonLd([
+      { name: '</script><script>alert(1)</script>', path: '/x' },
+    ]);
+
+    render(<Seo jsonLd={[malicious]} path="/urun/x" title="X" />);
+
+    const script = document.querySelector('script[type="application/ld+json"]');
+    const raw = script?.innerHTML ?? '';
+    // Kırılmayı sağlayacak ham "</script>" dizisi bulunamaz:
+    expect(raw).not.toContain('</script>');
+    // Ve içerik hâlâ geçerli JSON olarak ayrışır:
+    const parsed = JSON.parse(raw);
+    expect(parsed.itemListElement[0].name).toBe('</script><script>alert(1)</script>');
+  });
+
   it('stoksuz aramada görünürse EmptyState ile birlikte noindex üretir', () => {
     // Not: bu test Seo bileşeninin izolasyonunu korur; ekran sorgusu
     // kullanılmaz ancak render'in hatasız tamamlandığı doğrulanır.

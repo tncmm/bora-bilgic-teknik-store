@@ -8,7 +8,7 @@ import { api } from '../../shared/api/client';
 import { formatCurrency, formatDate } from '../../shared/lib/format';
 import { translateCargoStatus, translatePaymentStatus } from '../../shared/lib/i18n';
 
-type AdminOrder = Order & { customer: string; email: string };
+type AdminOrder = Order & { customer: string; email: string; isAttemptReview?: boolean };
 
 const STATUS_OPTIONS = [
   { value: 'PENDING', label: 'Beklemede' },
@@ -86,6 +86,23 @@ export function AdminOrdersPage() {
   // Modal açıkken kargo oluşturma/sorgulama loadOrders'ı tazeler; detay da
   // listenin en güncel kopyasından okunmalı, aksi halde bayat barkod görünür.
   const detailOrderLive = detailOrder ? (orders.find((order) => order.id === detailOrder.id) ?? detailOrder) : null;
+
+  // Detay modalı açılırken tam TC kimlik numarası tekil uçtan talep edilir:
+  // liste yanıtlarında minimizasyon gereği yalnızca son 4 hane bulunur.
+  // Deneme inceleme satırlarının arkasında Order olmadığından onlar için
+  // çağrı yapılmaz; getirilemezse maskeli liste satırıyla devam edilir.
+  async function openDetail(order: AdminOrder) {
+    setDetailOrder(order);
+
+    if (!token || order.isAttemptReview) return;
+
+    try {
+      const detail = await api.getAdminOrder(token, order.id);
+      setDetailOrder((current) => (current && current.id === detail.id ? { ...current, ...detail } : current));
+    } catch {
+      // Sessizce maskeli görünümde kal.
+    }
+  }
 
   async function loadOrders() {
     if (!token) return;
@@ -479,7 +496,7 @@ export function AdminOrdersPage() {
                     <section className="admin-order-card__section admin-order-card__section--actions">
                       <span>Aksiyon</span>
                       <div className="admin-order-card__actions">
-                        <button className="admin-table-action" onClick={() => setDetailOrder(order)} type="button">
+                        <button className="admin-table-action" onClick={() => void openDetail(order)} type="button">
                           Detay
                         </button>
                         {order.isAttemptReview ? null : (

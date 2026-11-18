@@ -388,6 +388,11 @@ export const api = {
   getAdminOrders(token: string) {
     return request<Array<Order & { customer: string; email: string }>>('/admin/orders', {}, token);
   },
+  // Tek sipariş detayı: tam TC kimlik numarası yalnızca bu uçtan gelir;
+  // liste yanıtlarında minimizasyon gereği yalnızca son 4 hane vardır.
+  getAdminOrder(token: string, orderId: string) {
+    return request<Order & { customer: string; email: string }>(`/admin/orders/${orderId}`, {}, token);
+  },
   updateAdminOrderStatus(token: string, orderId: string, status: string) {
     return request<Order>(`/admin/orders/${orderId}`, {
       method: 'PATCH',

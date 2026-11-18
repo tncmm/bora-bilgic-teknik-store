@@ -396,21 +396,18 @@ export class AdminService {
 
   async listOrders() {
     const orders = await this.repository.listOrders();
+    // KVKK veri minimizasyonu: tam TC kimlik numarasi liste yanitinda yer
+    // almaz (her liste acilisi tüm müşterilerin kimliklerini ağa sızdırır);
+    // yalnızca son 4 hane gider. Tam numara, tek sipariş detayı açıkken
+    // GET /admin/orders/:id ile talep edilir (bkz. getOrderDetail).
     const serializedOrders = orders.map((order) => {
       const serialized = serializeOrder(order);
-      let identityNumber: string | null = null;
-
-      try {
-        identityNumber = decryptBillingIdentity(order.identityNumberEncrypted);
-      } catch (error) {
-        console.error('[ADMIN] Billing identity decrypt failed', { orderId: order.id, error });
-      }
 
       return {
         ...serialized,
         billing: {
           ...serialized.billing,
-          identityNumber,
+          identityNumber: null,
         },
         customer: order.user ? `${order.user.firstName} ${order.user.lastName}` : order.shippingName,
         email: order.user?.email ?? order.customerEmail,
@@ -421,14 +418,6 @@ export class AdminService {
     // siparis olmadiklarindan inceleme sirasinda en onde gosterilir.
     const attempts = await this.repository.listAttemptsWithoutOrder();
     const reviewRows = attempts.map((attempt) => {
-      let identityNumber: string | null = null;
-
-      try {
-        identityNumber = decryptBillingIdentity(attempt.identityNumberEncrypted);
-      } catch (error) {
-        console.error('[ADMIN] Billing identity decrypt failed', { merchantOid: attempt.merchantOid, error });
-      }
-
       const serialized = serializeOrder({
         id: attempt.id,
         orderNumber: attempt.merchantOid,
@@ -466,7 +455,7 @@ export class AdminService {
         ...serialized,
         billing: {
           ...serialized.billing,
-          identityNumber,
+          identityNumber: null,
         },
         customer: attempt.shippingName,
         email: attempt.customerEmail,
@@ -480,6 +469,38 @@ export class AdminService {
     });
 
     return [...reviewRows, ...serializedOrders];
+  }
+
+  /**
+   * Tek siparişin admin detayı: tam TC kimlik numarası yalnızca bu uçtan,
+   * operatör tek bir siparişi gerçekten açtığında deşifre edilip döner
+   * (liste yanıtlarında minimizasyon için yalnızca son 4 hane vardır).
+   */
+  async getOrderDetail(id: string) {
+    const order = await this.repository.getOrder(id);
+
+    if (!order) {
+      throw new AppError('Siparis bulunamadi.', 404);
+    }
+
+    const serialized = serializeOrder(order);
+    let identityNumber: string | null = null;
+
+    try {
+      identityNumber = decryptBillingIdentity(order.identityNumberEncrypted);
+    } catch (error) {
+      console.error('[ADMIN] Billing identity decrypt failed', { orderId: order.id, error });
+    }
+
+    return {
+      ...serialized,
+      billing: {
+        ...serialized.billing,
+        identityNumber,
+      },
+      customer: order.user ? `${order.user.firstName} ${order.user.lastName}` : order.shippingName,
+      email: order.user?.email ?? order.customerEmail,
+    };
   }
 
   async updateOrderStatus(id: string, payload: unknown) {

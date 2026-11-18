@@ -77,6 +77,13 @@ export const supportLimiter = createLimiter({
   message: 'Çok fazla destek talebi gönderildi.',
 });
 
+/** Token'li siparis takibi uzerinden iade talebi olusturma: saatlik pencere. */
+export const refundRequestLimiter = createLimiter({
+  windowMinutes: env.RATE_LIMIT_HOURLY_WINDOW_MINUTES,
+  limit: env.RATE_LIMIT_REFUND_REQUEST_MAX,
+  message: 'Çok fazla iade talebi gönderildi.',
+});
+
 /** Odeme checkout: orta seviye — yeniden denemelere izin verir. */
 export const checkoutLimiter = createLimiter({
   windowMinutes: env.RATE_LIMIT_WINDOW_MINUTES,

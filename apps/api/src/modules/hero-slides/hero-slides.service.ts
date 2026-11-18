@@ -4,11 +4,26 @@ import { AppError } from '../../lib/app-error.js';
 import { resolveMediaUrl } from '../../lib/serializers.js';
 import { HeroSlidesRepository } from './hero-slides.repository.js';
 
+/**
+ * Link yalnızca http(s) tam adres veya / ile başlayan sayfa yolu olabilir;
+ * // ile başlayan protocol-relative form reddedilir (başka origin'e
+ * çözümlenir). javascript: vb. şemalar böylece asla kaydedilemez —
+ * kampanya şemasındaki kural ile aynıdır.
+ */
+const optionalLinkOrPath = z
+  .string()
+  .trim()
+  .refine((value) => value === '' || /^https?:\/\//.test(value) || (value.startsWith('/') && !value.startsWith('//')), {
+    message: 'Link http(s) adresi veya / ile başlayan bir sayfa yolu olmalidir.',
+  })
+  .nullable()
+  .optional();
+
 const heroSlideSchema = z.object({
   title: z.string().trim().min(1),
   subtitle: z.string().trim().nullable().optional(),
   ctaText: z.string().trim().nullable().optional(),
-  ctaLink: z.string().trim().nullable().optional(),
+  ctaLink: optionalLinkOrPath,
   imageUrl: z.string().trim().min(1),
   isActive: z.boolean().optional().default(true),
   sortOrder: z.number().int().min(0).optional().default(0),

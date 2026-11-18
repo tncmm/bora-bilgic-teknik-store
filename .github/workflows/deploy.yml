@@ -14,7 +14,9 @@ env:
   NODE_VERSION: '20'
   DEPLOY_PATH: /opt/bora-bilgic-teknik-store
   API_SERVICE_NAME: bora-bilgic-teknik-api
-  DEPLOY_HOST: 185.183.158.63
+  # Hedef sunucu repo'da düz metin olarak tutulmaz; SSH_HOST secret'ı
+  # zorunludur (adımlar ${{ secrets.SSH_HOST }} ile okur). Secret tanımlı
+  # değilse deploy "SSH host is required" ile açıkça başarısız olur.
   DEPLOY_USER: deploy
   DEFAULT_API_BASE_URL: https://borabilgic.net.tr/api/v1
 
@@ -68,10 +70,13 @@ jobs:
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_HOST: ${{ secrets.SSH_HOST || env.DEPLOY_HOST }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
           set -euo pipefail
+          # Hedef host artık repo env'inde taşınmaz; secret yoksa net hata ver.
+          : "${SSH_HOST:?SSH_HOST secret tanımlı değil — repo Settings > Secrets > Actions altına ekleyin}"
+          : "${SSH_PRIVATE_KEY:?SSH_PRIVATE_KEY secret tanımlı değil}"
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
@@ -80,7 +85,7 @@ jobs:
 
       - name: Upload bundle
         env:
-          SSH_HOST: ${{ secrets.SSH_HOST || env.DEPLOY_HOST }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || env.DEPLOY_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           RELEASE_PATH: /opt/bora-bilgic-teknik-store/releases/${{ github.sha }}
@@ -92,7 +97,7 @@ jobs:
 
       - name: Activate release
         env:
-          SSH_HOST: ${{ secrets.SSH_HOST || env.DEPLOY_HOST }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || env.DEPLOY_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           RELEASE_PATH: /opt/bora-bilgic-teknik-store/releases/${{ github.sha }}

@@ -33,7 +33,16 @@ function toDateOnly(value: Date) {
   return value.toISOString().slice(0, 10);
 }
 
+/**
+ * Sitemap çıktısı 10 dk bellekte tutulur: uç public ve rate limitsizdir;
+ * her istekte DB'ye gitmek kolay bir DoS vektörüdür. 10 dk'lık bayatlık
+ * sitemap için kabul edilebilir (arama motorları zaten günlük tarar).
+ */
+const SITEMAP_CACHE_TTL_MS = 10 * 60 * 1000;
+
 export class SeoService {
+  private sitemapCache: { value: string; expiresAt: number } | null = null;
+
   constructor(
     private readonly repository = new SeoRepository(),
     private readonly siteUrl = env.PUBLIC_SITE_URL.replace(/\/+$/, ''),
@@ -41,6 +50,10 @@ export class SeoService {
 
   /** Arama motorları + sosyal scraper'ların kırılmaması için her koşulda geçerli XML üretir. */
   async buildSitemapXml(): Promise<string> {
+    if (this.sitemapCache && this.sitemapCache.expiresAt > Date.now()) {
+      return this.sitemapCache.value;
+    }
+
     const entries: SitemapEntry[] = STATIC_PATHS.map((path) => ({ path }));
 
     try {
@@ -62,6 +75,8 @@ export class SeoService {
       })
       .join('');
 
-    return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`;
+    this.sitemapCache = { value: xml, expiresAt: Date.now() + SITEMAP_CACHE_TTL_MS };
+    return xml;
   }
 }

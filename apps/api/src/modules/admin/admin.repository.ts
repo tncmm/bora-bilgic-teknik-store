@@ -159,7 +159,12 @@ export class AdminRepository {
   getOrder(id: string) {
     return prisma.order.findUnique({
       where: { id },
-      include: orderInclude,
+      include: {
+        ...orderInclude,
+        // Tek sipariş detayı (AdminService.getOrderDetail) müşteri adını
+        // hesap sahibinden üretir; listOrders kendi include'unda user taşır.
+        user: true,
+      },
     });
   }
 
