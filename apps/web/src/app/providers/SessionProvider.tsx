@@ -1,7 +1,7 @@
 import type { AuthResponse, Cart, Product, User, Wishlist } from '@bora/types';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { api } from '../../shared/api/client';
+import { api, onAccessTokenRefreshed, refreshSession } from '../../shared/api/client';
 import { computePackageUnitPrice } from '../../shared/lib/pricing';
 import { useToast } from './ToastProvider';
 
@@ -98,11 +98,48 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(() => readStorage<User>(USER_KEY));
   const [cart, setCart] = useState<Cart | null>(() => (window.localStorage.getItem(TOKEN_KEY) ? null : readGuestCart()));
   const [wishlist, setWishlist] = useState<Wishlist | null>(null);
+  // Arka plan token yenilemesi [token] effect'indeki tam re-sync'i (profil +
+  // sepet + favori) gereksiz yere tetiklemesin diye bir sonraki değişim
+  // bir kez atlanır; login/logout bu bayrağı bilerek sıfırlar.
+  const skipSyncOnTokenChangeRef = useRef(false);
 
   useEffect(() => {
+    if (skipSyncOnTokenChangeRef.current) {
+      skipSyncOnTokenChangeRef.current = false;
+      return;
+    }
+
     if (!token) return;
 
     void Promise.all([refreshProfileInternal(token), syncCartInternal(token), syncWishlistInternal(token)]);
+  }, [token]);
+
+  // 401-interceptor'ın oturumu yenilediği anlarda (sessiz refresh) state ve
+  // localStorage'ı tazele: sonraki API çağrıları güncel token'ı taşısın ve
+  // rol/email gibi değişiklikler de en geç 15 dk içinde yansısın.
+  useEffect(() => {
+    return onAccessTokenRefreshed(({ accessToken, user: nextUser }) => {
+      skipSyncOnTokenChangeRef.current = true;
+      setToken(accessToken);
+      setUser(nextUser);
+      window.localStorage.setItem(TOKEN_KEY, accessToken);
+      window.localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+    });
+  }, []);
+
+  // Etkin sekmelerde token'ı proaktif tazele: 15 dk ömürlü access token, 10 dk
+  // periyotla yenilendiğinden normal kullanımda hiçbir çağrı 401'e düşmez ve
+  // aktif kullanıcı çerezi rotasyonla 7 günlük penceresini uzatır. Yenileme
+  // reddedilirse sessiz geç: gerçek 401'ler interceptor ve mount kontrolünde
+  // zaten ele alınıyor.
+  useEffect(() => {
+    if (!token) return;
+
+    const interval = window.setInterval(() => {
+      void refreshSession().catch(() => undefined);
+    }, 10 * 60 * 1000);
+
+    return () => window.clearInterval(interval);
   }, [token]);
 
   async function refreshProfileInternal(nextToken: string) {
@@ -134,6 +171,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }
 
   function applyAuthResponse(response: AuthResponse) {
+    // Login/verify yenilenen oturumun tam re-sync'ini ister; arka plan
+    // refresh'in atlaması için koyduğu bayrağı burada bilerek temizle.
+    skipSyncOnTokenChangeRef.current = false;
     setToken(response.accessToken);
     setUser(response.user);
     window.localStorage.setItem(TOKEN_KEY, response.accessToken);
@@ -178,6 +218,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   function logout() {
     const currentToken = token;
+    skipSyncOnTokenChangeRef.current = false;
     setToken(null);
     setUser(null);
     setCart(null);

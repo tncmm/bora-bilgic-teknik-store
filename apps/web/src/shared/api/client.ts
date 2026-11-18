@@ -97,7 +97,66 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+// --- Access token sessiz yenileme (refresh cookie tabanlı) -----------------
+// Access token 15 dk ömürlüdür; refresh token ise httpOnly çerezde taşınır ve
+// backend her yenilemede rotasyon yapar. Çerez tarayıcıda kaldığı sürece
+// süresi dolan access token burada sessizce yenilenip istek tek kez tekrar
+// edilir — kullanıcı hiçbir zaman "15 dakika sonra oturum bozulması" yaşamaz.
+
+interface RefreshedSession {
+  accessToken: string;
+  user: User;
+}
+
+let refreshInFlight: Promise<string> | null = null;
+const tokenRefreshListeners = new Set<(next: RefreshedSession) => void>();
+
+/**
+ * Tek uçuşlu (single-flight) refresh: paralel birden çok 401 aynı promise'i
+ * paylaşır; aynı refresh cookie'siyle eşzamanlı iki rotasyon isteği diğerinin
+ * token'ını iptal edeceğinden (reuse-detection) bu paylaşım zorunludur.
+ */
+function refreshAccessToken(): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        throw new ApiError('Oturumunuz sona erdi. Lütfen tekrar giriş yapın.', response.status);
+      }
+
+      const body = (await response.json()) as RefreshedSession;
+      tokenRefreshListeners.forEach((listener) => listener(body));
+      return body.accessToken;
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+
+  return refreshInFlight;
+}
+
+/**
+ * SessionProvider, yenilenen oturumu React state'ine ve localStorage'a
+ * taşımak için buraya abone olur.
+ */
+export function onAccessTokenRefreshed(listener: (next: RefreshedSession) => void) {
+  tokenRefreshListeners.add(listener);
+  return () => {
+    tokenRefreshListeners.delete(listener);
+  };
+}
+
+/** Etkin sekmelerde periyodik sessiz yenileme için: bekleyen 401 olmadan token'ı tazeler. */
+export function refreshSession(): Promise<void> {
+  return refreshAccessToken().then(() => undefined);
+}
+
+async function request<T>(path: string, options: RequestInit = {}, token?: string, isRetry = false): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
@@ -109,6 +168,18 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   });
 
   if (!response.ok) {
+    // Access token süresi dolduysa (401) çerezdeki refresh token ile bir kez
+    // yenile ve isteği yeni token'la tekrarla. Refresh uçunun kendisi ve
+    // zaten tekrarlanmış bir istek döngüye girmesin diye muaf tutulur.
+    if (response.status === 401 && token && !isRetry) {
+      try {
+        const freshToken = await refreshAccessToken();
+        return request<T>(path, options, freshToken, true);
+      } catch {
+        // Yenileme başarısız (çerez yok/iptal): orijinal 401 aşağıya düşer.
+      }
+    }
+
     const body = (await response.json().catch(() => ({}))) as ApiErrorPayload;
     throw new ApiError(body.message ?? 'Beklenmeyen bir hata olustu.', response.status, body.fieldErrors);
   }

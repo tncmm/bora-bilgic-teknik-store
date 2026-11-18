@@ -15,6 +15,10 @@ vi.mock('../../shared/api/client', () => ({
     getProfile: vi.fn(),
     getFavorites: vi.fn(),
   },
+  // Sessiz token yenileme katmanı: bu testlerde kullanılmaz ama SessionProvider
+  // import'unun çözülebilmesi için mock modülde mevcut olmalıdır.
+  onAccessTokenRefreshed: vi.fn(() => () => undefined),
+  refreshSession: vi.fn(() => Promise.resolve()),
 }));
 
 const packagedProduct: Product = {
