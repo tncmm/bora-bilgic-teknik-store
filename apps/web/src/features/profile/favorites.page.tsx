@@ -93,8 +93,8 @@ export function FavoritesPage() {
                       {item.product.isPurchasable ? (
                         <Button onClick={() => void handleAddToCart(item.product.id, item.product.name)}>Sepete Ekle</Button>
                       ) : (
-                        <Button onClick={() => navigate(`/urun/${item.product.slug}`)} variant="secondary">
-                          İncele
+                        <Button onClick={() => navigate(`/urun/${item.product.slug}#teklif`)} variant="secondary">
+                          Teklif İste
                         </Button>
                       )}
                       <Button onClick={() => void handleRemoveFavorite(item.product.id, item.product.name)} variant="ghost">

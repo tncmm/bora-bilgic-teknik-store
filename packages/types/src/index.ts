@@ -94,10 +94,11 @@ export interface Product {
   series?: string | null;
   shortDescription: string;
   description: string;
-  price: number;
-  /** 0-100; effectivePrice is always computed server side and is what gets charged. */
+  price: number | null;
+  /** 0-100. */
   discountPercent: number;
-  effectivePrice: number;
+  /** Null when the product has no public price. */
+  effectivePrice: number | null;
   stock: number;
   sku: string;
   badge?: string | null;
@@ -148,7 +149,8 @@ export interface CartItem {
   /** Urunun paket adi; urun duzenlense bile sepette aynen gorunur. */
   packageLabel?: string | null;
   quantity: number;
-  lineTotal: number;
+  /** Null when this line can no longer be purchased. */
+  lineTotal: number | null;
   product: Product;
 }
 
@@ -244,6 +246,14 @@ export interface Refund {
 /** Destek talebi durumu. */
 export type TicketStatus = 'open' | 'in_progress' | 'closed';
 
+export interface ProductQuoteDetails {
+  productId: string;
+  slug: string;
+  name: string;
+  sku: string;
+  quantity: number;
+}
+
 /** Musteri destek talebi (public form + admin yonetimi + token'li takip). */
 export interface SupportTicket {
   id: string;
@@ -257,24 +267,28 @@ export interface SupportTicket {
   status: TicketStatus;
   adminReply: string | null;
   repliedAt: string | null;
+  quoteDetails?: ProductQuoteDetails | null;
+  replyEmailSentAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 /** Destek talebi olusturma formu govdesi. */
-export interface CreateSupportTicketPayload {
+interface SupportContactDetails {
   name: string;
   email: string;
-  orderNumber?: string;
-  subject: string;
-  category: string;
-  message: string;
 }
+
+export type CreateSupportTicketPayload = SupportContactDetails & (
+  { orderNumber?: string; subject: string; category: string; message: string }
+  | { category: 'teklif'; productId: string; quantity: number; message?: string }
+);
 
 /** Admin destek talebi guncelleme govdesi. */
 export interface UpdateSupportTicketPayload {
-  status?: TicketStatus;
+  status?: Uppercase<TicketStatus>;
   reply?: string;
+  resendReply?: boolean;
 }
 
 /** Site geneli iletişim ayarları (singleton, admin panelinden yönetilir). */

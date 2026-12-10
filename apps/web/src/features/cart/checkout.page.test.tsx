@@ -62,6 +62,7 @@ const baseCart: Cart = {
 function setSession(overrides: Record<string, unknown> = {}) {
   sessionMock.value = {
     cart: baseCart,
+    syncCart: vi.fn(),
     token: null,
     user: null,
     isAuthenticated: false,

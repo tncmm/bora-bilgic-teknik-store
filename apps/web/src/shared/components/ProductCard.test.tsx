@@ -64,13 +64,14 @@ describe('ProductCard', () => {
     expect(screen.getByRole('button', { name: /sepete ekle/i })).toBeInTheDocument();
   });
 
-  it('renders inspect CTA for non-purchasable products', () => {
+  it('links to the quote form for non-purchasable products', () => {
     render(
       <MemoryRouter>
         <ProductCard product={{ ...baseProduct, isPurchasable: false }} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('link', { name: /İncele/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Teklif İste' })).toHaveAttribute('href', '/urun/demo-product#teklif');
+    expect(screen.queryByRole('button', { name: /sepete ekle/i })).not.toBeInTheDocument();
   });
 });

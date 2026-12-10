@@ -32,7 +32,7 @@ export class CartService {
       throw new AppError('Urun bulunamadi.', 404);
     }
 
-    if (!product.isPurchasable) {
+    if (!product.isPurchasable || product.price === null) {
       throw new AppError('Bu urun su anda satisa kapali.', 409);
     }
 

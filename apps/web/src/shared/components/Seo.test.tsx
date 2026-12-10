@@ -68,7 +68,7 @@ describe('Seo', () => {
     expect(parsedBreadcrumb['@type']).toBe('BreadcrumbList');
   });
 
-  it('satın alınamaz veya stoksuz üründe availability OutOfStock olur', () => {
+  it('online satılan stoksuz üründe availability OutOfStock olur', () => {
     const jsonLd = buildProductJsonLd({
       name: 'DJI Enterprise',
       slug: 'dji-enterprise',
@@ -88,6 +88,16 @@ describe('Seo', () => {
 
     const script = document.querySelector('script[type="application/ld+json"]');
     expect(JSON.parse(script?.textContent ?? '{}').offers.availability).toBe('https://schema.org/OutOfStock');
+  });
+
+  it('teklif ürününde fiyat ve Offer verisi yayınlamaz', () => {
+    const jsonLd = buildProductJsonLd({
+      name: 'DJI Enterprise', slug: 'dji-enterprise', imageUrls: [], sku: 'BBT-ENT', brand: 'DJI',
+      effectivePrice: 250000, stock: 3, isPurchasable: false,
+    });
+
+    expect(jsonLd).not.toHaveProperty('offers');
+    expect(JSON.stringify(jsonLd)).not.toContain('250000');
   });
 
   it('JSON-LD içindeki </script> dizisi script tag\'ini kıramaz', () => {

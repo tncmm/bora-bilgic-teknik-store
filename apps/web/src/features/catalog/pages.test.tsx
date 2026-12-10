@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../shared/api/client';
 import { SiteChrome } from '../../shared/components/SiteChrome';
-import { CatalogPage } from './pages';
+import { CatalogPage, ProductDetailPage } from './pages';
 
 vi.mock('../../shared/api/client', () => ({
-  api: { listCategories: vi.fn(), listProducts: vi.fn() },
+  api: { listCategories: vi.fn(), listProducts: vi.fn(), getProduct: vi.fn(), createSupportTicket: vi.fn() },
 }));
 
 vi.mock('../../app/providers/SessionProvider', () => ({
@@ -17,6 +17,10 @@ vi.mock('../../app/providers/SessionProvider', () => ({
 
 vi.mock('../../app/providers/ToastProvider', () => ({
   useToast: () => ({ showToast: vi.fn() }),
+}));
+
+vi.mock('../../app/providers/I18nProvider', () => ({
+  useI18n: () => ({ language: 'tr' }),
 }));
 
 const products = Array.from({ length: 23 }, (_, index): Product => {
@@ -41,6 +45,37 @@ const products = Array.from({ length: 23 }, (_, index): Product => {
     images: [],
     specs: [],
   };
+});
+
+it('accepts a guest quote request from a product page and shows the tracking link', async () => {
+  vi.mocked(api.getProduct).mockResolvedValueOnce({
+    ...products[0], isPurchasable: false, price: null, effectivePrice: null,
+    packageOptions: [{ id: 'legacy', name: 'Eski Paket', price: 2000 }],
+  });
+  vi.mocked(api.createSupportTicket).mockResolvedValueOnce({
+    id: 'ticket-1', ticketNumber: 'DSK-TEST1', trackingToken: 'test-token', trackingUrl: '/destek-takip/test-token',
+    name: 'Test Müşteri', email: 'customer@example.com', orderNumber: null, subject: 'Teklif talebi', category: 'teklif',
+    message: '', status: 'open', adminReply: null, repliedAt: null, createdAt: '', updatedAt: '',
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/urun/urun-1#teklif']}>
+      <Routes><Route element={<ProductDetailPage />} path="/urun/:slug" /></Routes>
+    </MemoryRouter>,
+  );
+
+  const form = await screen.findByRole('form', { name: 'Teklif talebi' });
+  expect(screen.getByText('Teklif Üzerine')).toBeInTheDocument();
+  expect(screen.queryByText('Eski Paket')).not.toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText('Ad soyad'), { target: { value: 'Test Müşteri' } });
+  fireEvent.change(within(form).getByLabelText('E-posta'), { target: { value: 'customer@example.com' } });
+  fireEvent.change(within(form).getByLabelText('Adet'), { target: { value: '12' } });
+  fireEvent.submit(form);
+
+  expect(await screen.findByRole('link', { name: 'Talebimi Takip Et' })).toHaveAttribute('href', '/destek-takip/test-token');
+  expect(api.createSupportTicket).toHaveBeenCalledWith({
+    category: 'teklif', productId: 'product-1', name: 'Test Müşteri', email: 'customer@example.com', quantity: 12, message: '',
+  }, undefined);
 });
 
 function CatalogLocation() {

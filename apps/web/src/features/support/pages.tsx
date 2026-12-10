@@ -260,7 +260,7 @@ export function SupportTrackingPage() {
             <div className="profile-card profile-card--full">
               <div className="section-header">
                 <div>
-                  <div className="detail-chip">Destek Talebi</div>
+                  <div className="detail-chip">{ticket.category === 'teklif' ? 'Teklif Talebi' : 'Destek Talebi'}</div>
                   <h2>{ticket.ticketNumber}</h2>
                   <p>
                     {ticket.subject} · <span className={`order-badge order-badge--payment-${ticket.status === 'closed' ? 'refunded' : ticket.status === 'in_progress' ? 'paid' : 'pending'}`}>{translateTicketStatus(ticket.status)}</span>
@@ -271,7 +271,8 @@ export function SupportTrackingPage() {
 
               <div className="support-ticket-body">
                 <h3>Talebiniz</h3>
-                <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.message}</p>
+                {ticket.quoteDetails ? <p>{ticket.quoteDetails.name} · {ticket.quoteDetails.sku} · {ticket.quoteDetails.quantity} adet</p> : null}
+                {ticket.message ? <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.message}</p> : null}
               </div>
 
               {ticket.adminReply ? (

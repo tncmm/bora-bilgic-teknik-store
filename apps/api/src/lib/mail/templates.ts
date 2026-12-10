@@ -205,16 +205,17 @@ Faturayı İndir
   return { subject, html, text };
 }
 
-export function supportTicketReceivedEmail(input: { name: string; ticketNumber: string; trackingUrl: string }) {
-  const subject = `Destek talebiniz alındı — ${input.ticketNumber}`;
+export function supportTicketReceivedEmail(input: { name: string; ticketNumber: string; trackingUrl: string; quote?: boolean }) {
+  const kind = input.quote ? 'Teklif' : 'Destek';
+  const subject = `${kind} talebiniz alındı — ${input.ticketNumber}`;
   const safeName = escapeHtml(input.name);
   const safeTicketNumber = escapeHtml(input.ticketNumber);
   const safeTrackingUrl = escapeHtml(input.trackingUrl);
 
   const html = wrapEmail(`
-<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">Destek talebiniz alındı, ${safeName}</h2>
+<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">${kind} talebiniz alındı, ${safeName}</h2>
 <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#333;">
-${safeTicketNumber} numaralı destek talebiniz ekibimize iletildi. Talebinizin durumunu ve ekibimizin cevabını aşağıdaki güvenli bağlantıdan takip edebilirsiniz.
+${safeTicketNumber} numaralı talebiniz ekibimize iletildi. Talebinizin durumunu ve ekibimizin cevabını aşağıdaki güvenli bağlantıdan takip edebilirsiniz.
 </p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 24px;">
 <tr><td style="background-color:#1a1a2e;border-radius:6px;">
@@ -228,7 +229,7 @@ Talebimi Takip Et
 </p>
 `);
 
-  const text = `Merhaba ${input.name},\n\n${input.ticketNumber} numaralı destek talebiniz alındı. Talebinizi bu bağlantıdan takip edebilirsiniz:\n\n${input.trackingUrl}`;
+  const text = `Merhaba ${input.name},\n\n${input.ticketNumber} numaralı talebiniz alındı. Talebinizi bu bağlantıdan takip edebilirsiniz:\n\n${input.trackingUrl}`;
 
   return { subject, html, text };
 }
@@ -240,21 +241,25 @@ export function supportTicketAdminNotificationEmail(input: {
   orderNumber: string | null;
   subject: string;
   message: string;
+  quote?: { name: string; sku: string; quantity: number };
 }) {
-  const subject = `[DESTEK] ${input.ticketNumber} — ${input.subject}`;
+  const title = input.quote ? 'Yeni teklif talebi' : 'Yeni destek talebi';
+  const subject = `[${input.quote ? 'TEKLİF' : 'DESTEK'}] ${input.ticketNumber} — ${input.subject}`;
   const safeTicketNumber = escapeHtml(input.ticketNumber);
   const safeName = escapeHtml(input.name);
   const safeEmail = escapeHtml(input.email);
   const safeSubject = escapeHtml(input.subject);
   const safeMessage = escapeHtml(input.message).replace(/\n/g, '<br>');
   const orderLine = input.orderNumber ? `<li>Sipariş No: ${escapeHtml(input.orderNumber)}</li>` : '';
+  const productLine = input.quote ? `Ürün: ${input.quote.name} (${input.quote.sku}) · ${input.quote.quantity} adet` : '';
 
   const html = wrapEmail(`
-<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">Yeni destek talebi</h2>
+<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">${title}</h2>
 <ul style="margin:0 0 24px;padding-left:20px;font-size:15px;line-height:1.8;color:#333;">
 <li>Talep No: ${safeTicketNumber}</li>
 <li>Gönderen: ${safeName} (${safeEmail})</li>
 ${orderLine}
+${productLine ? `<li>${escapeHtml(productLine)}</li>` : ''}
 <li>Konu: ${safeSubject}</li>
 </ul>
 <p style="margin:0 0 8px;font-size:15px;color:#333;"><strong>Mesaj:</strong></p>
@@ -262,22 +267,23 @@ ${orderLine}
 <p style="margin:0;font-size:13px;color:#666;">Yönetim panelindeki Destek Talepleri ekranından yanıtlayabilirsiniz.</p>
 `);
 
-  const text = `Yeni destek talebi\n\nTalep No: ${input.ticketNumber}\nGönderen: ${input.name} (${input.email})\n${input.orderNumber ? `Sipariş No: ${input.orderNumber}\n` : ''}Konu: ${input.subject}\n\n${input.message}\n\nYönetim panelinden yanıtlayabilirsiniz.`;
+  const text = `${title}\n\nTalep No: ${input.ticketNumber}\nGönderen: ${input.name} (${input.email})\n${input.orderNumber ? `Sipariş No: ${input.orderNumber}\n` : ''}${productLine ? `${productLine}\n` : ''}Konu: ${input.subject}\n\n${input.message}\n\nYönetim panelinden yanıtlayabilirsiniz.`;
 
   return { subject, html, text };
 }
 
-export function supportTicketReplyEmail(input: { name: string; ticketNumber: string; reply: string; trackingUrl: string }) {
-  const subject = `Destek talebinize yanıt verildi — ${input.ticketNumber}`;
+export function supportTicketReplyEmail(input: { name: string; ticketNumber: string; reply: string; trackingUrl: string; quote?: boolean }) {
+  const kind = input.quote ? 'Teklif' : 'Destek';
+  const subject = `${kind} talebinize yanıt verildi — ${input.ticketNumber}`;
   const safeName = escapeHtml(input.name);
   const safeTicketNumber = escapeHtml(input.ticketNumber);
   const safeReply = escapeHtml(input.reply).replace(/\n/g, '<br>');
   const safeTrackingUrl = escapeHtml(input.trackingUrl);
 
   const html = wrapEmail(`
-<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">Destek talebinize yanıt, ${safeName}</h2>
+<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">${kind} talebinize yanıt, ${safeName}</h2>
 <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#333;">
-${safeTicketNumber} numaralı destek talebinize ekibimiz yanıt verdi:
+${safeTicketNumber} numaralı talebinize ekibimiz yanıt verdi:
 </p>
 <div style="margin:0 0 24px;padding:16px 20px;background-color:#fafafa;border-left:3px solid #1a1a2e;font-size:15px;line-height:1.6;color:#333;">
 ${safeReply}
@@ -287,7 +293,7 @@ ${safeReply}
 </p>
 `);
 
-  const text = `Merhaba ${input.name},\n\n${input.ticketNumber} numaralı destek talebinize yanıt verdik:\n\n${input.reply}\n\nTalebi takip etmek için: ${input.trackingUrl}`;
+  const text = `Merhaba ${input.name},\n\n${input.ticketNumber} numaralı talebinize yanıt verdik:\n\n${input.reply}\n\nTalebi takip etmek için: ${input.trackingUrl}`;
 
   return { subject, html, text };
 }

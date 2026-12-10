@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { requireAdmin, requireAuth } from '../../middleware/auth.js';
+import { optionalAuth, requireAdmin, requireAuth } from '../../middleware/auth.js';
 import { supportLimiter } from '../../middleware/rate-limit.js';
 import { SupportController } from './support.controller.js';
 
@@ -8,7 +8,7 @@ const controller = new SupportController();
 
 // app.ts /api/v1 altina baglanir; public form + token'li takip.
 export const supportPublicRouter = Router();
-supportPublicRouter.post('/support/tickets', supportLimiter, controller.createTicket);
+supportPublicRouter.post('/support/tickets', supportLimiter, optionalAuth, controller.createTicket);
 supportPublicRouter.get('/support/tickets/by-token', controller.getTicket);
 
 // Girisli kullanıcının kendi talepleri.

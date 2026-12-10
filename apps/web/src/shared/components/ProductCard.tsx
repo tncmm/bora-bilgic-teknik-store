@@ -73,6 +73,7 @@ export function ProductCard({ product, onAdded }: ProductCardProps) {
   }
 
   function handleCardKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     openDetails();
@@ -113,7 +114,7 @@ export function ProductCard({ product, onAdded }: ProductCardProps) {
         <p>{product.shortDescription}</p>
         <div className="product-card__footer">
           <div>
-            <strong>{product.isPurchasable ? formatCurrency(product.price, language) : 'Teklif Üzerine'}</strong>
+            <strong>{product.isPurchasable && product.price !== null ? formatCurrency(product.price, language) : 'Teklif Üzerine'}</strong>
             <span>
               {product.isPurchasable
                 ? `${product.stock} adet stokta`
@@ -133,9 +134,9 @@ export function ProductCard({ product, onAdded }: ProductCardProps) {
             <Link
               className="section-link"
               onClick={stopCardNavigation}
-              to={`/urun/${product.slug}`}
+              to={`/urun/${product.slug}#teklif`}
             >
-              İncele
+              Teklif İste
             </Link>
           )}
         </div>

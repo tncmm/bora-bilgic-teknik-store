@@ -156,7 +156,11 @@ export function serializeCategory(category: {
   };
 }
 
-export function serializeProduct(product: any): Product {
+export function serializeProduct(product: any, { includePrivatePrice = false } = {}): Product {
+  const price = (product.isPurchasable || includePrivatePrice) && product.price != null
+    ? decimalToNumber(product.price)
+    : null;
+  const discountPercent = price === null ? 0 : product.discountPercent ?? 0;
   const images: ProductImage[] = product.images.map((image: any) => ({
     id: image.id,
     url: resolveMediaUrl(image.url),
@@ -167,11 +171,11 @@ export function serializeProduct(product: any): Product {
     mimeType: image.mimeType ?? null,
   }));
 
-  const fallbackPackageOptions: ProductPackageOption[] = [
+  const fallbackPackageOptions: ProductPackageOption[] = price === null ? [] : [
     {
       id: 'standard',
       name: 'Standart Paket',
-      price: decimalToNumber(product.price),
+      price,
       description: 'Temel urun paketi',
       isDefault: true,
     },
@@ -195,9 +199,9 @@ export function serializeProduct(product: any): Product {
     brand: product.brand,
     shortDescription: product.shortDescription,
     description: product.description,
-    price: decimalToNumber(product.price),
-    discountPercent: product.discountPercent ?? 0,
-    effectivePrice: computeEffectivePrice(product.price, product.discountPercent ?? 0),
+    price,
+    discountPercent,
+    effectivePrice: price === null ? null : computeEffectivePrice(price, discountPercent),
     stock: product.stock,
     sku: product.sku,
     badge: product.badge,
@@ -221,27 +225,29 @@ export function serializeProduct(product: any): Product {
       name: spec.name,
       value: spec.value,
     })),
-    packageOptions: readJsonArray<ProductPackageOption>(product.packageOptions, fallbackPackageOptions),
+    packageOptions: price === null ? [] : readJsonArray<ProductPackageOption>(product.packageOptions, fallbackPackageOptions),
     detailSections: normalizeDetailSections(readJsonArray<ProductDetailSection>(product.detailSections, fallbackDetailSections)),
   };
 }
 
 export function serializeCart(cart: any): Cart {
-  const items = cart.items.map((item: any) => ({
+  const items: Cart['items'] = cart.items.map((item: any) => ({
     id: item.id,
     productId: item.productId,
     packageOptionId: item.packageOptionId || null,
     packageLabel: item.packageLabel ?? null,
     quantity: item.quantity,
-    lineTotal: computeLineUnitPrice(item.product, item.packageOptionId) * item.quantity,
+    lineTotal: item.product.isPurchasable && item.product.price != null
+      ? computeLineUnitPrice(item.product, item.packageOptionId) * item.quantity
+      : null,
     product: serializeProduct(item.product),
   }));
 
   return {
     id: cart.id,
     items,
-    subtotal: items.reduce((total: number, item: any) => total + item.lineTotal, 0),
-    itemCount: items.reduce((count: number, item: any) => count + item.quantity, 0),
+    subtotal: items.reduce((total, item) => total + (item.lineTotal ?? 0), 0),
+    itemCount: items.reduce((count, item) => count + item.quantity, 0),
   };
 }
 

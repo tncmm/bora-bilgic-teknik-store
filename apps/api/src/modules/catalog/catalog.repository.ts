@@ -9,7 +9,7 @@ const includeProduct = {
   specs: true,
 } satisfies Prisma.ProductInclude;
 
-const filterProductSelect = { series: true, featureTags: true, price: true } satisfies Prisma.ProductSelect;
+const filterProductSelect = { series: true, featureTags: true, price: true, isPurchasable: true } satisfies Prisma.ProductSelect;
 
 type FilterProduct = Prisma.ProductGetPayload<{ select: typeof filterProductSelect }>;
 
@@ -24,15 +24,17 @@ function getAvailableFilters(products: FilterProduct[]) {
     for (const feature of product.featureTags) {
       features.set(feature, (features.get(feature) ?? 0) + 1);
     }
-    const price = Number(product.price);
-    min = Math.min(min, price);
-    max = Math.max(max, price);
+    if (product.isPurchasable && product.price !== null) {
+      const price = Number(product.price);
+      min = Math.min(min, price);
+      max = Math.max(max, price);
+    }
   }
 
   return {
     series: Array.from(series, ([value, count]) => ({ value, count })),
     features: Array.from(features, ([value, count]) => ({ value, count })),
-    priceRange: products.length ? { min, max } : { min: 0, max: 0 },
+    priceRange: min === Infinity ? { min: 0, max: 0 } : { min, max },
   };
 }
 
@@ -77,6 +79,7 @@ export class CatalogRepository {
       ...(filters.series ? { series: filters.series } : {}),
       ...(typeof filters.minPrice === 'number' || typeof filters.maxPrice === 'number'
         ? {
+            isPurchasable: true,
             price: {
               ...(typeof filters.minPrice === 'number' ? { gte: filters.minPrice } : {}),
               ...(typeof filters.maxPrice === 'number' ? { lte: filters.maxPrice } : {}),
@@ -102,6 +105,23 @@ export class CatalogRepository {
     }
   }
 
+  private async listByPrice(where: Prisma.ProductWhereInput, orderBy: Prisma.ProductOrderByWithRelationInput[], offset: number, limit: number) {
+    const pricedWhere = { ...where, isPurchasable: true };
+    const pricedCount = await prisma.product.count({ where: pricedWhere });
+    const pricedLimit = Math.min(limit, Math.max(0, pricedCount - offset));
+    const [priced, quotes] = await Promise.all([
+      pricedLimit > 0 ? prisma.product.findMany({ where: pricedWhere, include: includeProduct, orderBy, skip: offset, take: pricedLimit }) : [],
+      pricedLimit < limit ? prisma.product.findMany({
+        where: { ...where, isPurchasable: false },
+        include: includeProduct,
+        orderBy: { id: 'asc' },
+        skip: Math.max(0, offset - pricedCount),
+        take: limit - pricedLimit,
+      }) : [],
+    ]);
+    return [...priced, ...quotes];
+  }
+
   async listProducts(filters: CatalogQuery) {
     const { page, limit, sort, search, ...whereFilters } = filters;
     const where = this.buildWhere(whereFilters);
@@ -112,6 +132,7 @@ export class CatalogRepository {
     });
     const orderBy: Prisma.ProductOrderByWithRelationInput[] = [...this.getOrderBy(sort), { id: 'asc' }];
     const offset = (page - 1) * limit;
+    const priceSort = sort === 'price-asc' || sort === 'price-desc';
 
     if (search) {
       const candidates = await prisma.product.findMany({
@@ -133,11 +154,16 @@ export class CatalogRepository {
         const score = match(product);
         return score === null ? [] : [{ product, score }];
       });
-      const results = searchResults.filter(({ product }) =>
+      let results = searchResults.filter(({ product }) =>
         (!whereFilters.series || whereFilters.series === product.series)
         && (!whereFilters.features || whereFilters.features.every((feature) => product.featureTags.includes(feature))),
       );
       if (!sort || sort === 'relevance') results.sort((left, right) => right.score - left.score);
+      if (priceSort) {
+        const quotes = results.filter(({ product }) => !product.isPurchasable);
+        quotes.sort((left, right) => left.product.id.localeCompare(right.product.id));
+        results = [...results.filter(({ product }) => product.isPurchasable), ...quotes];
+      }
 
       const ids = results.slice(offset, offset + limit).map(({ product }) => product.id);
       const products = ids.length ? await prisma.product.findMany({
@@ -154,7 +180,7 @@ export class CatalogRepository {
     }
 
     const [items, total, filterProducts] = await Promise.all([
-      prisma.product.findMany({
+      priceSort && !where.isPurchasable ? this.listByPrice(where, orderBy, offset, limit) : prisma.product.findMany({
         where,
         include: includeProduct,
         orderBy,

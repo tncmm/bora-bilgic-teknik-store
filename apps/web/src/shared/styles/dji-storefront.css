@@ -990,6 +990,30 @@ button.dji-header__icon {
 
 .dji-detail__rating,
 .dji-detail__price-row,
+.dji-quote-link {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0.4rem;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+.dji-quote-form {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 7rem;
+}
+
+.dji-quote-form form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.dji-quote-form [role='alert'] {
+  color: var(--danger);
+}
+
 .dji-detail__cta-row {
   display: flex;
   align-items: center;

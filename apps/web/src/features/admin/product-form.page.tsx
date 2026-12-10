@@ -149,7 +149,7 @@ export function AdminProductFormPage() {
           sku: found.sku,
           badge: found.badge ?? '',
           heroTag: found.heroTag ?? '',
-          price: String(found.price),
+          price: found.price === null ? '' : String(found.price),
           discountPercent: String(found.discountPercent ?? 0),
           stock: String(found.stock),
           isPublished: found.isPublished,
@@ -257,6 +257,8 @@ export function AdminProductFormPage() {
   }
 
   function buildProductPayload() {
+    if (form.isPurchasable && !form.price.trim()) throw new Error('Online satışa açmak için ürün fiyatını girin.');
+
     const normalizedMedia = form.media
       .map((item) => ({ ...item, alt: (item.alt ?? '').trim(), url: item.url.trim(), thumbnailUrl: item.thumbnailUrl?.trim() ?? '' }))
       .filter((item) => item.url);
@@ -289,7 +291,7 @@ export function AdminProductFormPage() {
       sku: form.sku,
       badge: form.badge || null,
       heroTag: form.heroTag || null,
-      price: Number(form.price),
+      ...(form.isPurchasable ? { price: Number(form.price) } : isEdit ? {} : { price: null }),
       discountPercent: Number(form.discountPercent) || 0,
       stock: Number(form.stock),
       isPublished: form.isPublished,
@@ -423,8 +425,11 @@ export function AdminProductFormPage() {
               <div className="full admin-price-row">
                 <div>
                   <InputField
+                    disabled={!form.isPurchasable}
                     label="Fiyat (TL)"
+                    min="0"
                     onChange={(event) => setForm((value) => ({ ...value, price: event.target.value }))}
+                    required={form.isPurchasable}
                     step="0.01"
                     type="number"
                     value={form.price}
@@ -441,6 +446,7 @@ export function AdminProductFormPage() {
                 </div>
                 <div>
                   <InputField
+                    disabled={!form.isPurchasable}
                     label="İndirim (%)"
                     onChange={(event) => setForm((value) => ({ ...value, discountPercent: event.target.value }))}
                     min="0"
@@ -448,7 +454,7 @@ export function AdminProductFormPage() {
                     type="number"
                     value={form.discountPercent}
                   />
-                  {Number(form.discountPercent) > 0 && Number(form.price) > 0 ? (
+                  {form.isPurchasable && Number(form.discountPercent) > 0 && Number(form.price) > 0 ? (
                     <p className="admin-field-hint">
                       Efektif fiyat: {(Math.round(Number(form.price) * (100 - Number(form.discountPercent))) / 100).toFixed(2)} TL
                     </p>
@@ -626,14 +632,14 @@ export function AdminProductFormPage() {
                 <small>Kapalıysa ürün katalogda hiç görünmez.</small>
               </span>
             </label>
-            <label className="admin-switch-row">
-              <input checked={form.isPurchasable} onChange={(event) => setForm((value) => ({ ...value, isPurchasable: event.target.checked }))} type="checkbox" />
-              <span className="admin-switch" aria-hidden="true" />
-              <span>
-                <strong>Satın alınabilir</strong>
-                <small>Kapalıysa ürün teklif modunda görünür, sepete eklenemez.</small>
-              </span>
-            </label>
+            <SelectField
+              label="Satış şekli"
+              onChange={(event) => setForm((value) => ({ ...value, isPurchasable: event.target.value === 'online' }))}
+              value={form.isPurchasable ? 'online' : 'quote'}
+            >
+              <option value="online">Online Satış</option>
+              <option value="quote">Teklif Üzerine</option>
+            </SelectField>
           </div>
 
           <div className="admin-card admin-save-card">

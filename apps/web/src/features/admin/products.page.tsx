@@ -127,13 +127,13 @@ export function AdminProductsPage() {
                         <div className="text-muted">{product.sku}</div>
                       </td>
                       <td>{categories.length ? translateCategoryName('tr', product.category.slug, product.category.name) : ''}</td>
-                      <td>{formatCurrency(product.price, 'tr')}</td>
+                      <td>{product.price === null ? 'Teklif Üzerine' : formatCurrency(product.price, 'tr')}</td>
                       <td>
                         <span className={product.stock === 0 ? 'order-badge order-badge--payment-failed' : product.stock <= 3 ? 'order-badge order-badge--payment-pending' : 'order-badge order-badge--payment-paid'}>
                           {product.stock} adet
                         </span>
                       </td>
-                      <td>{product.isPurchasable ? 'Satışta' : 'Satışa Kapalı'}</td>
+                      <td>{product.isPurchasable ? 'Online Satış' : 'Teklif Üzerine'}</td>
                       <td style={{ textAlign: 'center' }}>
                         <button className="admin-switch-wrap" onClick={() => void toggleBestseller(product)} type="button" aria-pressed={product.isBestseller}>
                           <span className={product.isBestseller ? 'order-badge order-badge--payment-paid' : 'order-badge'}>{product.isBestseller ? 'Evet' : 'Hayır'}</span>
@@ -144,9 +144,13 @@ export function AdminProductsPage() {
                           <Link to={`/admin/urunler/${product.id}`}>
                             <Button variant="secondary">Düzenle</Button>
                           </Link>
-                          <Button onClick={() => void toggleSale(product)} variant="ghost">
-                            {product.isPurchasable ? 'Satışı Kapat' : 'Satışı Aç'}
-                          </Button>
+                          {!product.isPurchasable && product.price === null ? (
+                            <Link className="ui-button ui-button--ghost" to={`/admin/urunler/${product.id}`}>Fiyat Gir</Link>
+                          ) : (
+                            <Button onClick={() => void toggleSale(product)} variant="ghost">
+                              {product.isPurchasable ? 'Teklife Al' : 'Satışı Aç'}
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>

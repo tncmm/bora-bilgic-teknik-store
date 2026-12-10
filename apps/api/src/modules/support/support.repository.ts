@@ -1,4 +1,5 @@
 import type { TicketStatus } from '@prisma/client';
+import type { ProductQuoteDetails } from '@bora/types';
 
 import { prisma } from '../../db/prisma.js';
 
@@ -16,8 +17,20 @@ export class SupportRepository {
     trackingTokenHash: string;
     trackingTokenEncrypted: string;
     requestedByUserId?: string | null;
+    quoteDetails?: ProductQuoteDetails;
   }) {
-    return prisma.supportTicket.create({ data, include: ticketInclude });
+    const { quoteDetails, ...ticket } = data;
+    return prisma.supportTicket.create({
+      data: { ...ticket, ...(quoteDetails ? { quoteDetails: { ...quoteDetails } } : {}) },
+      include: ticketInclude,
+    });
+  }
+
+  findQuoteProduct(id: string) {
+    return prisma.product.findFirst({
+      where: { id, isPublished: true, isPurchasable: false },
+      select: { id: true, name: true, sku: true, slug: true },
+    });
   }
 
   findTicketByNumber(ticketNumber: string) {
@@ -35,9 +48,9 @@ export class SupportRepository {
     });
   }
 
-  listTickets(status?: string) {
+  listTickets(status?: TicketStatus, category?: 'teklif') {
     return prisma.supportTicket.findMany({
-      where: status ? { status: status as never } : undefined,
+      where: { status, category },
       orderBy: { createdAt: 'desc' },
       include: ticketInclude,
     });
@@ -47,7 +60,13 @@ export class SupportRepository {
     return prisma.supportTicket.findUnique({ where: { id }, include: ticketInclude });
   }
 
-  updateTicket(id: string, data: { status?: TicketStatus; adminReply?: string; repliedAt?: Date }) {
+  updateTicket(id: string, data: { status?: TicketStatus; adminReply?: string; repliedAt?: Date; replyEmailSentAt?: Date | null }) {
     return prisma.supportTicket.update({ where: { id }, data, include: ticketInclude });
+  }
+
+  async markReplyEmailSent(id: string, repliedAt: Date, adminReply: string) {
+    const replyEmailSentAt = new Date();
+    const result = await prisma.supportTicket.updateMany({ where: { id, repliedAt, adminReply }, data: { replyEmailSentAt } });
+    return result.count === 1 ? replyEmailSentAt : null;
   }
 }

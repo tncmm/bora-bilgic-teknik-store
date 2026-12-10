@@ -349,11 +349,11 @@ export const api = {
   getContactInfo() {
     return request<SiteSettings>('/contact-info');
   },
-  createSupportTicket(payload: CreateSupportTicketPayload) {
+  createSupportTicket(payload: CreateSupportTicketPayload, token?: string) {
     return request<SupportTicket & { trackingToken: string; trackingUrl: string }>('/support/tickets', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
+    }, token);
   },
   getSupportTicketByToken(trackingToken: string) {
     const query = new URLSearchParams({ t: trackingToken });
@@ -365,9 +365,11 @@ export const api = {
   getAdminSiteSettings(token: string) {
     return request<SiteSettings>('/admin/site-settings', {}, token);
   },
-  getAdminSupportTickets(token: string, status?: string) {
-    const query = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
-    return request<SupportTicket[]>(`/admin/support-tickets${query}`, {}, token);
+  getAdminSupportTickets(token: string, status?: string, category?: 'teklif') {
+    const query = new URLSearchParams();
+    if (status && status !== 'all') query.set('status', status);
+    if (category) query.set('category', category);
+    return request<SupportTicket[]>(`/admin/support-tickets${query.size ? `?${query}` : ''}`, {}, token);
   },
   updateAdminSupportTicket(token: string, ticketId: string, payload: UpdateSupportTicketPayload) {
     return request<SupportTicket>(`/admin/support-tickets/${ticketId}`, {

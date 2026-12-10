@@ -104,7 +104,7 @@ const productSchemaBase = z.object({
   sku: z.string().min(3),
   badge: z.string().optional().nullable(),
   heroTag: z.string().optional().nullable(),
-  price: z.number().min(0),
+  price: z.number().min(0).max(99_999_999.99).nullable().optional(),
   discountPercent: z.number().int().min(0).max(100).optional().default(0),
   stock: z.number().int().min(0),
   isPublished: z.boolean(),
@@ -161,6 +161,12 @@ const saleStatusSchema = z.object({
   isPurchasable: z.boolean(),
 });
 
+function validateSalePrice(isPurchasable: boolean, price: unknown) {
+  if (isPurchasable && price == null) {
+    throw new AppError('Online satışa açmak için ürün fiyatını girin.', 400);
+  }
+}
+
 const bestsellerStatusSchema = z.object({
   isBestseller: z.boolean(),
 });
@@ -211,7 +217,7 @@ export class AdminService {
 
   async listProducts() {
     const products = await this.repository.listProducts();
-    return products.map(serializeProduct);
+    return products.map((product) => serializeProduct(product, { includePrivatePrice: true }));
   }
 
   async listCategories() {
@@ -298,6 +304,7 @@ export class AdminService {
 
   async createProduct(payload: unknown) {
     const data = productSchema.parse(payload);
+    validateSalePrice(data.isPurchasable, data.price);
     const product = await this.repository.createProduct({
       ...data,
       images: {
@@ -308,7 +315,7 @@ export class AdminService {
       },
     });
 
-    return serializeProduct(product);
+    return serializeProduct(product, { includePrivatePrice: true });
   }
 
   /**
@@ -336,6 +343,13 @@ export class AdminService {
   async updateProduct(id: string, payload: unknown) {
     const data = updateProductSchema.parse(payload);
     const nextData: Record<string, unknown> = { ...data };
+    const needsCurrentPrice = data.isPurchasable === true && data.price === undefined;
+    const needsCurrentSaleMode = data.price === null && data.isPurchasable === undefined;
+    const existing = data.images || needsCurrentPrice || needsCurrentSaleMode ? await this.repository.getProduct(id) : undefined;
+    if ((needsCurrentPrice || needsCurrentSaleMode) && !existing) {
+      throw new AppError('Ürün bulunamadı.', 404);
+    }
+    validateSalePrice(data.isPurchasable ?? existing?.isPurchasable ?? false, data.price === undefined ? existing?.price : data.price);
 
     if (data.specs) {
       nextData.specs = {
@@ -345,7 +359,6 @@ export class AdminService {
     }
 
     if (data.images) {
-      const existing = await this.repository.getProduct(id);
       const previousUrls = existing ? this.collectMediaUrls(existing.images) : [];
       const nextUrls = new Set(this.collectMediaUrls(data.images));
 
@@ -358,11 +371,11 @@ export class AdminService {
       // Only reclaim objects the product no longer references.
       await this.removeOrphanedMedia(previousUrls.filter((url) => !nextUrls.has(url)));
 
-      return serializeProduct(product);
+      return serializeProduct(product, { includePrivatePrice: true });
     }
 
     const product = await this.repository.updateProduct(id, nextData);
-    return serializeProduct(product);
+    return serializeProduct(product, { includePrivatePrice: true });
   }
 
   async deleteProduct(id: string) {
@@ -380,10 +393,7 @@ export class AdminService {
 
   async updateSaleStatus(id: string, payload: unknown) {
     const data = saleStatusSchema.parse(payload);
-    const product = await this.repository.updateProduct(id, {
-      isPurchasable: data.isPurchasable,
-    });
-    return serializeProduct(product);
+    return this.updateProduct(id, data);
   }
 
   async updateBestsellerStatus(id: string, payload: unknown) {
@@ -391,7 +401,7 @@ export class AdminService {
     const product = await this.repository.updateProduct(id, {
       isBestseller: data.isBestseller,
     });
-    return serializeProduct(product);
+    return serializeProduct(product, { includePrivatePrice: true });
   }
 
   async listOrders() {

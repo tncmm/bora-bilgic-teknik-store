@@ -39,7 +39,7 @@ interface ProductJsonLdInput {
   imageUrls: string[];
   sku: string;
   brand: string;
-  effectivePrice: number;
+  effectivePrice: number | null;
   stock: number;
   isPurchasable: boolean;
   ratingAverage?: number | null;
@@ -47,8 +47,15 @@ interface ProductJsonLdInput {
 }
 
 export function buildProductJsonLd(product: ProductJsonLdInput) {
-  const purchasable = product.isPurchasable && product.stock > 0;
   const description = (product.shortDescription || product.description || product.name).slice(0, 300);
+  const offers = product.isPurchasable && product.effectivePrice !== null ? {
+    '@type': 'Offer',
+    url: `${SITE_URL}/urun/${product.slug}`,
+    priceCurrency: 'TRY',
+    price: product.effectivePrice,
+    availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    itemCondition: 'https://schema.org/NewCondition',
+  } : null;
 
   return {
     '@context': 'https://schema.org',
@@ -58,14 +65,7 @@ export function buildProductJsonLd(product: ProductJsonLdInput) {
     image: product.imageUrls.slice(0, 5).map(toAbsoluteUrl),
     sku: product.sku,
     brand: { '@type': 'Brand', name: product.brand },
-    offers: {
-      '@type': 'Offer',
-      url: `${SITE_URL}/urun/${product.slug}`,
-      priceCurrency: 'TRY',
-      price: product.effectivePrice,
-      availability: purchasable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
-    },
+    ...(offers ? { offers } : {}),
     ...(product.reviewCount && product.reviewCount > 0 && product.ratingAverage
       ? {
           aggregateRating: {

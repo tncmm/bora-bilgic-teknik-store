@@ -1,5 +1,5 @@
 import type { AuthResponse, Cart, Product, User, Wishlist } from '@bora/types';
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, onAccessTokenRefreshed, refreshSession } from '../../shared/api/client';
 import { computePackageUnitPrice } from '../../shared/lib/pricing';
@@ -71,14 +71,14 @@ function buildGuestCart(lines: GuestCartLine[]): Cart {
       packageLabel: line.packageLabel ?? null,
       quantity: line.quantity,
       product: line.product,
-      lineTotal: unitPrice * line.quantity,
+      lineTotal: line.product.isPurchasable && unitPrice != null ? unitPrice * line.quantity : null,
     };
   });
 
   return {
     id: 'guest-cart',
     items,
-    subtotal: items.reduce((sum, item) => sum + item.lineTotal, 0),
+    subtotal: items.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
   };
 }
@@ -152,14 +152,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  async function syncCartInternal(nextToken: string) {
+  const syncCartInternal = useCallback(async (nextToken: string) => {
     try {
       const nextCart = await api.getCart(nextToken);
       setCart(nextCart);
     } catch {
       setCart(null);
     }
-  }
+  }, []);
 
   async function syncWishlistInternal(nextToken: string) {
     try {
@@ -229,15 +229,35 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setCart(readGuestCart());
   }
 
-  async function syncCart() {
-    if (!token) {
-      setCart(readGuestCart());
+  const syncCart = useCallback(async () => {
+    if (token) {
+      await syncCartInternal(token);
       return;
     }
-    await syncCartInternal(token);
-  }
+
+    const lines = readStorage<GuestCartLine[]>(GUEST_CART_KEY) ?? [];
+    if (!lines.length) {
+      setCart(buildGuestCart(lines));
+      return;
+    }
+    const products = new Map(lines.map(({ product }) => [product.id, product.slug]));
+    const currentProducts = await Promise.all(Array.from(products, async ([id, slug]) => (
+      [id, await api.getProduct(slug).catch(() => null)] as const
+    )));
+    if (window.localStorage.getItem(TOKEN_KEY)) return;
+    const byId = new Map(currentProducts);
+    const currentLines = readStorage<GuestCartLine[]>(GUEST_CART_KEY) ?? [];
+    const updated = currentLines.map((line) => {
+      const product = byId.get(line.product.id);
+      if (!product || product.id !== line.product.id || product.isPurchasable === line.product.isPurchasable) return line;
+      return { ...line, product, unitPrice: computePackageUnitPrice(product, line.packageOptionId) };
+    });
+    setCart(writeGuestCart(updated));
+  }, [token, syncCartInternal]);
 
   async function addCartItem(product: Product, quantity: number, packageOptionId?: string) {
+    if (!product.isPurchasable || product.price === null) throw new Error('Bu ürün teklif üzerine satılıyor.');
+
     if (token) {
       await api.addToCart(token, {
         productId: product.id,

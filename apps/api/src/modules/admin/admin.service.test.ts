@@ -4,6 +4,29 @@ import { AppError } from '../../lib/app-error.js';
 import { AdminService } from './admin.service.js';
 
 describe('AdminService', () => {
+  it('creates a quote-only product without a price and requires one to enable online sales', async () => {
+    const payload = {
+      name: 'Demo Product', slug: 'demo-product', brand: 'DJI', categoryId: 'category-1',
+      shortDescription: 'Kisa aciklama', description: 'Bu daha detayli bir aciklamadir.', sku: 'SKU-001',
+      stock: 1, isPublished: true, isPurchasable: false,
+      images: [{ url: 'https://example.com/image.jpg', alt: 'Demo image', isPrimary: true, kind: 'image' }],
+      specs: [{ name: 'Sensor', value: '1 inch' }],
+    };
+    const product = { ...payload, id: 'product-1', price: null, category: { id: 'category-1', name: 'Drone', slug: 'drone' } };
+    const repository = {
+      createProduct: vi.fn().mockResolvedValue(product),
+      getProduct: vi.fn().mockResolvedValue(product),
+      updateProduct: vi.fn().mockResolvedValue({ ...product, price: 100, isPurchasable: true }),
+    };
+    const service = new AdminService(repository as any);
+
+    await expect(service.createProduct(payload)).resolves.toMatchObject({ price: null, isPurchasable: false });
+    await expect(service.createProduct({ ...payload, isPurchasable: true })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.updateSaleStatus('product-1', { isPurchasable: true })).rejects.toMatchObject({ statusCode: 400 });
+    expect(repository.updateProduct).not.toHaveBeenCalled();
+    await expect(service.updateProduct('product-1', { price: 100, isPurchasable: true })).resolves.toMatchObject({ price: 100, isPurchasable: true });
+  });
+
   it('blocks fulfilment transitions while payment is pending', async () => {
     const repository = {
       getOrder: vi.fn().mockResolvedValue({ id: 'order-1', paymentStatus: 'PENDING' }),

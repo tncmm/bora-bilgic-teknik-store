@@ -34,7 +34,7 @@ const emptyForm: CheckoutForm = {
 };
 
 export function CheckoutPage() {
-  const { cart, token, user, isAuthenticated } = useSession();
+  const { cart, token, user, isAuthenticated, syncCart } = useSession();
   const { showToast } = useToast();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
@@ -42,6 +42,11 @@ export function CheckoutPage() {
   const [form, setForm] = useState<CheckoutForm>(emptyForm);
   const [iframeToken, setIframeToken] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const hasUnavailableItems = cart?.items.some((item) => item.lineTotal === null) ?? false;
+
+  useEffect(() => {
+    void syncCart();
+  }, [syncCart]);
 
   useEffect(() => {
     if (!token) return;
@@ -121,7 +126,7 @@ export function CheckoutPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!cart || !formReady || submitting) return;
+    if (!cart || !formReady || submitting || hasUnavailableItems) return;
 
     setSubmitting(true);
     try {
@@ -158,6 +163,7 @@ export function CheckoutPage() {
       }
       setIframeToken(session.iframeToken);
     } catch (error) {
+      void syncCart();
       showToast({ tone: 'error', title: 'Ödeme başlatılamadı', description: (error as Error).message });
     } finally {
       setSubmitting(false);
@@ -350,7 +356,7 @@ export function CheckoutPage() {
                       {item.product.name}
                       {item.packageLabel ? ` · ${item.packageLabel}` : ''} × {item.quantity}
                     </span>
-                    <strong>{formatCurrency(item.lineTotal, 'tr')}</strong>
+                    <strong>{item.lineTotal === null ? 'Teklif Üzerine' : formatCurrency(item.lineTotal, 'tr')}</strong>
                   </div>
                 ))}
                 <div className="checkout-line checkout-line--muted">
@@ -363,9 +369,10 @@ export function CheckoutPage() {
                 </div>
               </div>
 
-              <Button disabled={!formReady || submitting} style={{ width: '100%', marginTop: '1rem' }} type="submit">
+              <Button disabled={!formReady || submitting || hasUnavailableItems} style={{ width: '100%', marginTop: '1rem' }} type="submit">
                 {submitting ? 'Ödeme Hazırlanıyor...' : 'Güvenli Ödemeye Geç'}
               </Button>
+              {hasUnavailableItems ? <p className="admin-field-hint"><Link to="/sepet">Sepete dönüp</Link> teklif ürünlerini kaldırın.</p> : null}
               {!formReady ? <p className="admin-field-hint">Devam için geçerli e-posta, teslimat, fatura, TC kimlik bilgileri ve sözleşme onayını tamamla.</p> : null}
             </div>
           </aside>

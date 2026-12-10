@@ -18,6 +18,7 @@ import { computePackageUnitPrice } from '../../shared/lib/pricing';
 import { findSectionBySlug, mapLegacyCategoryToSection, storefrontSections } from '../../shared/lib/storefront';
 import { translateCategoryName } from '../../shared/lib/i18n';
 import { HeroSlider } from './hero-slider';
+import { ProductQuoteForm } from './quote-form';
 
 const serviceHighlights = [
   { icon: 'verified_user', title: 'BORA BİLGİÇ', description: 'Yetkili satıcı ve resmi ürün akışı.' },
@@ -163,15 +164,18 @@ function StorefrontProductCard({ product }: { product: Product }) {
         >
           <span className="material-symbols-outlined">{favoriteActive ? 'favorite' : 'favorite_border'}</span>
         </button>
-        <button
-          aria-label="Sepete ekle"
-          className="dji-icon-button dji-icon-button--accent"
-          disabled={!product.isPurchasable}
-          onClick={() => void handleAddToCart()}
-          type="button"
-        >
-          <span className="material-symbols-outlined">shopping_cart</span>
-        </button>
+        {product.isPurchasable ? (
+          <button
+            aria-label="Sepete ekle"
+            className="dji-icon-button dji-icon-button--accent"
+            onClick={() => void handleAddToCart()}
+            type="button"
+          >
+            <span className="material-symbols-outlined">shopping_cart</span>
+          </button>
+        ) : (
+          <Link className="ui-button ui-button--secondary dji-quote-link" to={`/urun/${product.slug}#teklif`}>Teklif İste</Link>
+        )}
       </div>
     </article>
   );
@@ -802,41 +806,51 @@ export function ProductDetailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [product, setProduct] = useState<Product | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ slug: string; message: string } | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedPackageId, setSelectedPackageId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [activeTabId, setActiveTabId] = useState('aciklama');
 
   useEffect(() => {
+    let current = true;
     void api
       .getProduct(slug)
       .then((nextProduct) => {
+        if (!current) return;
+        setError(null);
         setProduct(nextProduct);
         setSelectedImageIndex(0);
         setSelectedPackageId(nextProduct.packageOptions?.find((option) => option.isDefault)?.id ?? nextProduct.packageOptions?.[0]?.id ?? '');
         setActiveTabId(nextProduct.detailSections?.[0]?.id ?? 'aciklama');
       })
-      .catch((nextError: Error) => setError(nextError.message));
+      .catch((nextError: Error) => {
+        if (current) setError({ slug, message: nextError.message });
+      });
+    return () => { current = false; };
   }, [slug]);
 
+  useEffect(() => {
+    if (location.hash === '#teklif' && product?.slug === slug && !product.isPurchasable) {
+      document.getElementById('teklif')?.scrollIntoView?.();
+    }
+  }, [location.hash, product, slug]);
+
   async function handleAddToCart() {
-    if (!product) return;
+    if (!product?.isPurchasable) return;
 
     // Secili paket varsa sepete paketli satir olarak gider (paket fiyati mutlaktir);
     // taban urunde packageOptionId hic gonderilmez.
     const selectedPackage = product.packageOptions?.find((option) => option.id === selectedPackageId)
       ?? product.packageOptions?.find((option) => option.isDefault)
       ?? product.packageOptions?.[0];
-    const unitPrice = selectedPackage ? computePackageUnitPrice(product, selectedPackage.id) ?? selectedPackage.price : product.effectivePrice;
-
     try {
       await addCartItem(product, quantity, selectedPackage?.id);
       showToast({
         tone: 'success',
         title: 'Ürün sepete eklendi',
         description: selectedPackage
-          ? `${product.name} · ${selectedPackage.name} (${formatCurrency(unitPrice, language)}) sepetinize eklendi.`
+          ? `${product.name} · ${selectedPackage.name} (${formatCurrency(computePackageUnitPrice(product, selectedPackage.id) ?? selectedPackage.price, language)}) sepetinize eklendi.`
           : `${product.name} sepetinize eklendi.`,
       });
     } catch (nextError) {
@@ -866,20 +880,20 @@ export function ProductDetailPage() {
     }
   }
 
-  if (error) {
+  if (error?.slug === slug) {
     return (
       <>
         <Seo description="Aradığınız ürün bulunamadı; Bora Bilgiç Teknik kataloğundaki güncel modelleri inceleyin." noindex path="/katalog" title="Ürün bulunamadı" />
         <section className="page-section">
           <div className="ui-shell">
-            <EmptyState description={error} title="Ürün bulunamadı" />
+            <EmptyState description={error.message} title="Ürün bulunamadı" />
           </div>
         </section>
       </>
     );
   }
 
-  if (!product) {
+  if (!product || product.slug !== slug) {
     return (
       <section className="page-section">
         <div className="ui-shell">
@@ -900,16 +914,16 @@ export function ProductDetailPage() {
   }> =
     product.images.length > 0
       ? product.images
-      : product.packageOptions?.map((option) => ({
-          id: option.id,
-          url: product.heroImageUrl ?? '',
-          alt: option.name,
-          isPrimary: option.isDefault ?? false,
+      : product.heroImageUrl ? [{
+          id: product.id,
+          url: product.heroImageUrl,
+          alt: product.name,
+          isPrimary: true,
           kind: 'image',
           thumbnailUrl: product.heroImageUrl ?? null,
-        })) ?? [];
+        }] : [];
   const selectedImage = gallery[selectedImageIndex] ?? gallery[0];
-  const packageOptions = product.packageOptions ?? [];
+  const packageOptions = product.isPurchasable ? product.packageOptions ?? [] : [];
   const activePackage =
     packageOptions.find((option) => option.id === selectedPackageId) ??
     packageOptions.find((option) => option.isDefault) ??
@@ -1020,11 +1034,15 @@ export function ProductDetailPage() {
                     effectivePrice={computePackageUnitPrice(product, activePackage.id) ?? activePackage.price}
                     price={activePackage.price}
                   />
-                ) : (
+                ) : product.isPurchasable ? (
                   <PriceTag discountPercent={product.discountPercent} effectivePrice={product.effectivePrice} price={product.price} />
-                )}
-                <span>{product.isPurchasable ? 'KDV dahil' : 'Teklif akışı'}</span>
-                <em>{product.stock > 0 ? 'Stokta var' : 'Stok bekleniyor'}</em>
+                ) : <strong>Teklif Üzerine</strong>}
+                {product.isPurchasable ? (
+                  <>
+                    <span>KDV dahil</span>
+                    <em>{product.stock > 0 ? 'Stokta var' : 'Stok bekleniyor'}</em>
+                  </>
+                ) : null}
               </div>
               <p className="dji-detail__purchase-note">
                 {product.isPurchasable
@@ -1060,22 +1078,23 @@ export function ProductDetailPage() {
               ) : null}
 
               <div className="dji-detail__cta-row">
-                <div className="dji-stepper">
-                  <button onClick={() => setQuantity((value) => Math.max(1, value - 1))} type="button">
-                    -
-                  </button>
-                  <span>{quantity}</span>
-                  <button onClick={() => setQuantity((value) => Math.min(10, value + 1))} type="button">
-                    +
-                  </button>
-                </div>
-                <Button disabled={!product.isPurchasable} onClick={() => void handleAddToCart()}>
-                  SEPETE EKLE
-                </Button>
+                {product.isPurchasable ? (
+                  <>
+                    <div className="dji-stepper">
+                      <button onClick={() => setQuantity((value) => Math.max(1, value - 1))} type="button">-</button>
+                      <span>{quantity}</span>
+                      <button onClick={() => setQuantity((value) => Math.min(10, value + 1))} type="button">+</button>
+                    </div>
+                    <Button onClick={() => void handleAddToCart()}>SEPETE EKLE</Button>
+                  </>
+                ) : (
+                  <a className="ui-button ui-button--primary" href="#teklif">Teklif İste</a>
+                )}
                 <button className={`dji-icon-button ${favoriteActive ? 'is-active' : ''}`} onClick={() => void handleFavoriteToggle()} type="button">
                   <span className="material-symbols-outlined">{favoriteActive ? 'favorite' : 'favorite_border'}</span>
                 </button>
               </div>
+              {!product.isPurchasable ? <ProductQuoteForm key={product.id} productId={product.id} /> : null}
             </div>
           </div>
         </div>

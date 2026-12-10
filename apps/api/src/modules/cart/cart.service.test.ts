@@ -29,6 +29,25 @@ function createRepository() {
 }
 
 describe('CartService', () => {
+  it('excludes an existing quote line and its legacy package price from the cart total', async () => {
+    const repository = createRepository();
+    const product = {
+      ...productWithPackages, isPurchasable: false, discountPercent: 15,
+      category: { id: 'category-1', name: 'Drone', slug: 'drone' }, images: [], specs: [],
+    };
+    repository.ensureCart.mockResolvedValueOnce({
+      id: 'cart-1', items: [{ id: 'item-1', productId: product.id, packageOptionId: 'combo', quantity: 2, product }],
+    });
+
+    const cart = await new CartService(repository as never).getCart('user-1');
+
+    expect(cart.subtotal).toBe(0);
+    expect(cart.items[0]).toMatchObject({
+      lineTotal: null,
+      product: { isPurchasable: false, price: null, effectivePrice: null, discountPercent: 0, packageOptions: [] },
+    });
+  });
+
   it('rejects non-purchasable products', async () => {
     const repository = createRepository();
     repository.findProduct.mockResolvedValue({ ...productWithPackages, isPurchasable: false });

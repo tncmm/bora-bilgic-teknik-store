@@ -21,7 +21,10 @@ export class SupportController {
   };
 
   adminList = async (req: Request, res: Response) => {
-    const tickets = await this.service.listTickets(typeof req.query.status === 'string' ? req.query.status : undefined);
+    const tickets = await this.service.listTickets(
+      typeof req.query.status === 'string' ? req.query.status : undefined,
+      req.query.category === 'teklif' ? 'teklif' : undefined,
+    );
     res.json(tickets);
   };
 

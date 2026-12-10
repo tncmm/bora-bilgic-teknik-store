@@ -39,7 +39,7 @@ export class CatalogService {
     });
 
     return {
-      items: response.items.map(serializeProduct),
+      items: response.items.map((product) => serializeProduct(product)),
       total: response.total,
       page: data.page,
       limit: data.limit,

@@ -1,5 +1,5 @@
 import { Button, EmptyState } from '@bora/ui';
-import { useMemo } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useSession } from '../../app/providers/SessionProvider';
@@ -8,9 +8,14 @@ import { formatCurrency } from '../../shared/lib/format';
 import { translateCategoryName } from '../../shared/lib/i18n';
 
 export function CartPage() {
-  const { cart, token, updateCartItem, removeCartItem, toggleFavorite, isFavorite } = useSession();
+  const { cart, token, syncCart, updateCartItem, removeCartItem, toggleFavorite, isFavorite } = useSession();
   const { showToast } = useToast();
-  const subtotal = useMemo(() => cart?.subtotal ?? 0, [cart]);
+  const subtotal = cart?.subtotal ?? 0;
+  const hasUnavailableItems = cart?.items.some((item) => item.lineTotal === null) ?? false;
+
+  useEffect(() => {
+    void syncCart();
+  }, [syncCart]);
 
   if (!cart || cart.items.length === 0) {
     return (
@@ -76,9 +81,7 @@ export function CartPage() {
               const maxQty = Math.max(1, Math.min(10, item.product.stock));
               // Paketli satirlarda birim fiyat paket fiyatindan hesaplanir; sunucu sepetinde
               // lineTotal = birim fiyat x adet, misafir sepetinde ayni sekilde tutulur.
-              const unitPrice = item.packageOptionId
-                ? item.lineTotal / item.quantity
-                : Number(item.product.effectivePrice ?? item.product.price);
+              const unitPrice = item.lineTotal === null ? null : item.lineTotal / item.quantity;
 
               return (
                 <article className="basket-item" key={item.id}>
@@ -105,7 +108,7 @@ export function CartPage() {
                       </button>
                     </div>
 
-                    <div className="basket-item__foot">
+                    {unitPrice !== null && item.lineTotal !== null ? <div className="basket-item__foot">
                       <div className="basket-qty">
                         <button
                           aria-label="Adet azalt"
@@ -127,7 +130,7 @@ export function CartPage() {
                       </div>
                       <span className="text-muted">{formatCurrency(unitPrice, 'tr')} / adet</span>
                       <strong className="basket-item__total">{formatCurrency(item.lineTotal, 'tr')}</strong>
-                    </div>
+                    </div> : <Link className="section-link" to={`/urun/${item.product.slug}#teklif`}>Teklif Üzerine · Teklif İste</Link>}
 
                     <button className="basket-item__fav" onClick={() => void handleMoveToFavorites(item.id, item.product.id, item.product.name)} type="button">
                       <span className="material-symbols-outlined">favorite</span> Favorilere taşı
@@ -158,9 +161,13 @@ export function CartPage() {
                 </div>
               </div>
 
-              <Link to="/checkout">
-                <Button style={{ width: '100%', marginTop: '1rem' }}>Ödemeye Geç</Button>
-              </Link>
+              {hasUnavailableItems ? (
+                <p className="admin-field-hint">Ödemeye geçmek için teklif ürünlerini sepetten kaldırın.</p>
+              ) : (
+                <Link to="/checkout">
+                  <Button style={{ width: '100%', marginTop: '1rem' }}>Ödemeye Geç</Button>
+                </Link>
+              )}
               <Link to="/katalog" style={{ display: 'block', marginTop: '0.5rem', textAlign: 'center' }}>
                 <Button variant="ghost" style={{ width: '100%' }}>Alışverişe Devam Et</Button>
               </Link>

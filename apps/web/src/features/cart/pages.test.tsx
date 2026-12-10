@@ -75,6 +75,7 @@ describe('CartPage line prices', () => {
   it('shows the campaign (effective) unit price instead of the list price', () => {
     sessionMock.value = {
       cart: discountedCart,
+      syncCart: vi.fn(),
       token: 'token',
       updateCartItem: vi.fn(),
       removeCartItem: vi.fn(),
@@ -95,6 +96,7 @@ describe('CartPage line prices', () => {
   it('renders the package label and the package-based unit price for packaged lines', () => {
     sessionMock.value = {
       cart: packagedCart,
+      syncCart: vi.fn(),
       token: 'token',
       updateCartItem: vi.fn(),
       removeCartItem: vi.fn(),
@@ -115,5 +117,24 @@ describe('CartPage line prices', () => {
     expect(screen.queryByText(/₺800 \/ adet/)).not.toBeInTheDocument();
     // Satir toplami ve sepet ozeti ayni paketli tutari gosterir (2 x 1000).
     expect(screen.getAllByText('₺2.000').length).toBeGreaterThan(0);
+  });
+
+  it('shows an existing quote line without a price and keeps it removable', () => {
+    const removeCartItem = vi.fn().mockResolvedValue(undefined);
+    sessionMock.value = {
+      cart: {
+        ...discountedCart,
+        subtotal: 0,
+        items: [{ ...discountedCart.items[0], lineTotal: null, product: { ...discountedProduct, isPurchasable: false, price: null, effectivePrice: null } }],
+      },
+      syncCart: vi.fn(),
+      removeCartItem,
+    };
+
+    render(<MemoryRouter><CartPage /></MemoryRouter>);
+
+    expect(screen.getByRole('link', { name: /Teklif İste/ })).toHaveAttribute('href', '/urun/demo-product#teklif');
+    expect(screen.queryByRole('button', { name: 'Ödemeye Geç' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sepetten kaldır' })).toBeEnabled();
   });
 });

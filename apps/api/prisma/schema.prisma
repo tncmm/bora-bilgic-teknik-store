@@ -122,6 +122,8 @@ model SupportTicket {
   trackingTokenEncrypted  String
   adminReply              String?
   repliedAt               DateTime?
+  quoteDetails            Json?
+  replyEmailSentAt        DateTime?
   requestedByUserId       String?
   requestedBy             User?        @relation(fields: [requestedByUserId], references: [id], onDelete: SetNull)
   createdAt               DateTime     @default(now())
@@ -260,7 +262,7 @@ model Product {
   sku              String        @unique
   badge            String?
   heroTag          String?
-  price            Decimal       @db.Decimal(10, 2)
+  price            Decimal?      @db.Decimal(10, 2)
   discountPercent  Int           @default(0)
   stock            Int
   isPublished      Boolean       @default(true)

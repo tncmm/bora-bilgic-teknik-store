@@ -200,13 +200,11 @@ export class PaymentsService {
       throw new AppError('Odeme baslatmak icin sepetiniz bos olmamali.', 409);
     }
 
-    for (const item of cart.items) {
-      if (!item.product.isPurchasable) {
+    return cart.items.map((item) => {
+      const { price } = item.product;
+      if (!item.product.isPurchasable || price === null) {
         throw new AppError(`${item.product.name} urunu su anda satisa kapali.`, 409);
       }
-    }
-
-    return cart.items.map((item) => {
       // Paketli satirda stokta eski bir secim kalmis olabilir; urunun guncel
       // packageOptions listesinde artik bulunmayan paket, taban fiyatla yanlis
       // fiyatlandirma doguracagi icin sepetin yenilenmesini isteriz.
@@ -214,7 +212,7 @@ export class PaymentsService {
         throw new AppError('Sepetteki bir urunun paket secenekleri guncellendi. Lutfen sepetinizi yenileyin.', 409);
       }
 
-      const unitPrice = computeLineUnitPrice(item.product, item.packageOptionId);
+      const unitPrice = computeLineUnitPrice({ ...item.product, price }, item.packageOptionId);
       return {
         productId: item.productId,
         productName: item.product.name,
@@ -241,7 +239,8 @@ export class PaymentsService {
         throw new AppError('Sepetteki urunlerden biri bulunamadi.', 404);
       }
 
-      if (!product.isPurchasable) {
+      const { price } = product;
+      if (!product.isPurchasable || price === null) {
         throw new AppError(`${product.name} urunu su anda satisa kapali.`, 409);
       }
 
@@ -255,7 +254,7 @@ export class PaymentsService {
         throw new AppError('Gecersiz paket secimi.', 400);
       }
 
-      const unitPrice = computeLineUnitPrice(product, item.packageOptionId);
+      const unitPrice = computeLineUnitPrice({ ...product, price }, item.packageOptionId);
       return {
         productId: product.id,
         productName: product.name,
