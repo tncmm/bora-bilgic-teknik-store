@@ -9,6 +9,7 @@ import { useToast } from '../../app/providers/ToastProvider';
 import { api } from '../../shared/api/client';
 import { CampaignSlider } from '../../shared/components/CampaignSlider';
 import { PriceTag } from '../../shared/components/PriceTag';
+import { ProductSearchForm } from '../../shared/components/ProductSearchForm';
 import { RichTextContent } from '../../shared/components/RichTextContent';
 import { Seo } from '../../shared/components/Seo';
 import { buildBreadcrumbJsonLd, buildOrganizationJsonLd, buildProductJsonLd, buildWebSiteJsonLd } from '../../shared/lib/seo';
@@ -482,23 +483,85 @@ function resolveListingSection(forcedSection?: CatalogSectionSlug, searchParams?
   return (section as CatalogSectionSlug | null) ?? mapLegacyCategoryToSection(legacyCategory) ?? undefined;
 }
 
+function sortCatalogPage(items: Product[], order?: string[]) {
+  if (!order) return items;
+
+  return [...items].sort((left, right) => {
+    const leftIndex = order.indexOf(left.slug);
+    const rightIndex = order.indexOf(right.slug);
+    return (leftIndex === -1 ? order.length : leftIndex) - (rightIndex === -1 ? order.length : rightIndex);
+  });
+}
+
+function CatalogProductGrid({ initialData, params }: { initialData: CatalogListResponse; params: Record<string, string> }) {
+  const order = params.sort === 'newest' && !params.search ? storefrontCurationOrder[params.section] : undefined;
+  const [data, setData] = useState(() => ({ ...initialData, items: sortCatalogPage(initialData.items, order) }));
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const hasMore = data.page * data.limit < data.total;
+  const pageOffset = (initialData.page - 1) * initialData.limit;
+
+  async function loadMore() {
+    if (loadingMore || !hasMore) return;
+
+    setLoadingMore(true);
+    setLoadError(null);
+    try {
+      const next = await api.listProducts({ ...params, page: String(data.page + 1) });
+      const loadedIds = new Set(data.items.map((product) => product.id));
+      const nextItems = sortCatalogPage(next.items, order).filter((product) => !loadedIds.has(product.id));
+      setData({ ...next, items: [...data.items, ...nextItems] });
+    } catch {
+      setLoadError('Daha fazla ürün yüklenemedi. Tekrar deneyin.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <>
+      <div aria-busy={loadingMore} className="dji-product-grid">
+        {data.items.map((product) => (
+          <StorefrontProductCard key={product.id} product={product} />
+        ))}
+      </div>
+      <div className="dji-pagination">
+        <span role="status">
+          {pageOffset + 1} - {pageOffset + data.items.length} / {data.total} ürün gösteriliyor
+        </span>
+        {hasMore ? (
+          <Button disabled={loadingMore} onClick={() => void loadMore()} type="button" variant="secondary">
+            {loadingMore ? 'Ürünler yükleniyor...' : 'Daha fazla ürün göster'}
+          </Button>
+        ) : null}
+        {loadError ? <span role="alert">{loadError}</span> : null}
+      </div>
+    </>
+  );
+}
+
 export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionSlug } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { slug: routeCategorySlug } = useParams();
   const categories = useCategories();
   const sectionSlug = forcedSection ?? routeCategorySlug ?? resolveListingSection(undefined, searchParams);
   const section = findSectionBySlug(sectionSlug);
+  const search = searchParams.get('search')?.trim() ?? '';
+  const defaultSort = search ? 'relevance' : 'newest';
+  const requestedSort = searchParams.get('sort');
+  const sort = requestedSort === 'relevance' && !search ? defaultSort : requestedSort || defaultSort;
   const requestedPage = Number(searchParams.get('page') ?? '1');
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const params = Object.fromEntries(
     Object.entries({
       section: sectionSlug ?? '',
+      search,
       saleMode: searchParams.get('saleMode') ?? '',
       series: searchParams.get('series') ?? '',
       features: searchParams.get('features') ?? '',
       minPrice: searchParams.get('minPrice') ?? '',
       maxPrice: searchParams.get('maxPrice') ?? '',
-      sort: searchParams.get('sort') ?? 'newest',
+      sort,
       page: String(page),
       limit: String(catalogPageSize),
     }).filter(([, value]) => value),
@@ -522,7 +585,7 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    if (key !== 'page') next.set('page', '1');
+    next.delete('page');
     setSearchParams(next);
   }
 
@@ -539,13 +602,14 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
     else next.delete('minPrice');
     if (max) next.set('maxPrice', max);
     else next.delete('maxPrice');
-    next.set('page', '1');
+    next.delete('page');
     setSearchParams(next);
   }
 
   function clearFilters() {
     const next = new URLSearchParams();
     if (sectionSlug) next.set('section', sectionSlug);
+    if (search) next.set('search', search);
     setSearchParams(next);
   }
 
@@ -554,16 +618,6 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
   );
 
   const items = data?.items ?? [];
-  const renderedItems =
-    (searchParams.get('sort') ?? 'newest') === 'newest' && sectionSlug
-      ? [...items].sort((left, right) => {
-          const order = storefrontCurationOrder[sectionSlug] ?? [];
-          const leftIndex = order.indexOf(left.slug);
-          const rightIndex = order.indexOf(right.slug);
-          return (leftIndex === -1 ? 999 : leftIndex) - (rightIndex === -1 ? 999 : rightIndex);
-        })
-      : items;
-  const pageOffset = data ? (data.page - 1) * data.limit : 0;
   const listingLoading = loading || pageOutOfRange;
 
   const catalogLabel = activeCategory?.name ?? section?.label ?? 'Katalog';
@@ -585,26 +639,39 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
             { name: catalogLabel, path: catalogPath },
           ]),
         ]}
+        noindex={Boolean(search)}
         path={catalogPath}
-        title={`${catalogLabel} Modelleri ve Fiyatları`}
+        title={search ? 'Ürün arama sonuçları' : `${catalogLabel} Modelleri ve Fiyatları`}
       />
-      <section className="dji-listing-hero">
-        <div className="dji-listing-hero__background">
-          <img alt={section?.label ?? 'Bora Bilgiç kataloğu'} src={activeCategory?.heroImageUrl ?? items[0]?.heroImageUrl ?? getPrimaryImage(items[0])?.url} />
-        </div>
+      <section className={`dji-listing-hero${search ? ' dji-listing-hero--search' : ''}`}>
+        {!search ? (
+          <div className="dji-listing-hero__background">
+            <img alt={section?.label ?? 'Bora Bilgiç kataloğu'} src={activeCategory?.heroImageUrl ?? items[0]?.heroImageUrl ?? getPrimaryImage(items[0])?.url} />
+          </div>
+        ) : null}
         <div className="ui-shell dji-listing-hero__content">
           <div className="dji-breadcrumbs">
             <Link to="/">Anasayfa</Link>
             <span>›</span>
             <span>{activeCategory?.name ?? section?.label ?? 'Katalog'}</span>
           </div>
-          <h1>{activeCategory?.heroTitle ?? activeCategory?.name ?? section?.label?.toUpperCase() ?? 'KATALOG'}</h1>
-          <p>{activeCategory?.heroDescription ?? activeCategory?.description ?? 'Bora Bilgiç kataloğunu teknik ve görsel olarak tek akışta keşfedin.'}</p>
+          {search ? (
+            <>
+              <h1>Arama sonuçları</h1>
+              <p aria-live="polite">“{search}”{!listingLoading && data ? ` için ${data.total} ürün bulundu.` : ''}</p>
+            </>
+          ) : (
+            <>
+              <h1>{activeCategory?.heroTitle ?? activeCategory?.name ?? section?.label?.toUpperCase() ?? 'KATALOG'}</h1>
+              <p>{activeCategory?.heroDescription ?? activeCategory?.description ?? 'Bora Bilgiç kataloğunu teknik ve görsel olarak tek akışta keşfedin.'}</p>
+            </>
+          )}
         </div>
       </section>
 
       <section className="dji-section dji-section--listing">
         <div className="ui-shell">
+          <ProductSearchForm initialQuery={search} onSearch={(query) => updateParam('search', query)} />
           <div className="dji-toolbar">
             <div className="dji-toolbar__left">
               <span>Filtrele:</span>
@@ -638,7 +705,8 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
             </div>
             <div className="dji-toolbar__right">
               <span>Sıralama:</span>
-              <select className="ui-select" onChange={(event) => updateParam('sort', event.target.value)} value={searchParams.get('sort') ?? 'newest'}>
+              <select className="ui-select" onChange={(event) => updateParam('sort', event.target.value === defaultSort ? '' : event.target.value)} value={sort}>
+                {search ? <option value="relevance">En İlgili</option> : null}
                 <option value="newest">En Yeniler</option>
                 <option value="price-asc">Fiyat Artan</option>
                 <option value="price-desc">Fiyat Azalan</option>
@@ -678,49 +746,18 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
             />
 
             <div aria-busy={listingLoading} className="dji-listing-grid-shell">
-              {listingLoading ? <p className="dji-muted">Ürünler yükleniyor...</p> : null}
-              {error ? (
+              {listingLoading ? (
+                <p className="dji-muted">Ürünler yükleniyor...</p>
+              ) : error ? (
                 <p className="dji-muted">{error}</p>
-              ) : !listingLoading && renderedItems.length === 0 ? (
+              ) : data && items.length > 0 ? (
+                <CatalogProductGrid initialData={data} params={params} />
+              ) : (
                 <EmptyState
-                  description="Filtreleri değiştirerek tekrar deneyin."
+                  description={search ? 'Arama terimini veya filtreleri değiştirerek tekrar deneyin.' : 'Filtreleri değiştirerek tekrar deneyin.'}
                   title="Ürün bulunamadı"
                 />
-              ) : data && renderedItems.length > 0 ? (
-                <>
-                  <div className="dji-product-grid">
-                    {renderedItems.map((product) => (
-                      <StorefrontProductCard key={product.id} product={product} />
-                    ))}
-                  </div>
-                  <div className="dji-pagination">
-                    <span>
-                      {pageOffset + 1} - {pageOffset + renderedItems.length} / {data.total} ürün gösteriliyor
-                    </span>
-                    {totalPages > 1 ? (
-                      <nav aria-label="Katalog sayfaları" className="dji-pagination__buttons">
-                        <button
-                          aria-label="Önceki sayfa"
-                          disabled={listingLoading || data.page <= 1}
-                          onClick={() => updateParam('page', String(data.page - 1))}
-                          type="button"
-                        >
-                          <span aria-hidden="true" className="material-symbols-outlined">chevron_left</span>
-                        </button>
-                        <strong>{data.page} / {totalPages}</strong>
-                        <button
-                          aria-label="Sonraki sayfa"
-                          disabled={listingLoading || data.page >= totalPages}
-                          onClick={() => updateParam('page', String(data.page + 1))}
-                          type="button"
-                        >
-                          <span aria-hidden="true" className="material-symbols-outlined">chevron_right</span>
-                        </button>
-                      </nav>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
+              )}
             </div>
           </div>
         </div>

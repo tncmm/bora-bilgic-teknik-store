@@ -1,9 +1,10 @@
 import type { Product } from '@bora/types';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../shared/api/client';
+import { SiteChrome } from '../../shared/components/SiteChrome';
 import { CatalogPage } from './pages';
 
 vi.mock('../../shared/api/client', () => ({
@@ -18,7 +19,7 @@ vi.mock('../../app/providers/ToastProvider', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-const products = Array.from({ length: 13 }, (_, index): Product => {
+const products = Array.from({ length: 23 }, (_, index): Product => {
   const number = index + 1;
   return {
     id: `product-${number}`,
@@ -42,6 +43,11 @@ const products = Array.from({ length: 13 }, (_, index): Product => {
   };
 });
 
+function CatalogLocation() {
+  const { pathname, search } = useLocation();
+  return <output aria-label="Catalog location">{pathname}{search}</output>;
+}
+
 describe('CatalogPage pagination', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -60,30 +66,63 @@ describe('CatalogPage pagination', () => {
     });
   });
 
-  it('loads 10 products at a time and preserves sorting when moving between pages', async () => {
+  it('appends each batch of products without navigating or replacing existing cards', async () => {
     render(
       <MemoryRouter initialEntries={['/katalog?sort=price-asc']}>
+        <CatalogPage />
+        <CatalogLocation />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
+    const firstProduct = screen.getByRole('heading', { name: 'Ürün 1' });
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-asc' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
+
+    await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
+    expect(screen.getAllByRole('article')).toHaveLength(20);
+    expect(screen.getAllByRole('article')[10]).toHaveTextContent('Ürün 11');
+    expect(screen.getByRole('heading', { name: 'Ürün 1' })).toBe(firstProduct);
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'price-asc' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
+
+    await screen.findByText('1 - 23 / 23 ürün gösteriliyor');
+    expect(screen.getByLabelText('Catalog location')).toHaveTextContent(/^\/katalog\?sort=price-asc$/);
+    expect(screen.getByRole('heading', { name: 'Ürün 1' })).toBe(firstProduct);
+    expect(screen.getAllByRole('article')).toHaveLength(23);
+    expect(screen.queryByRole('button', { name: 'Daha fazla ürün göster' })).not.toBeInTheDocument();
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '3', limit: '10', sort: 'price-asc' });
+
+    fireEvent.change(screen.getByDisplayValue('Fiyat Artan'), { target: { value: 'price-desc' } });
+
+    await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-desc' });
+  });
+
+  it('keeps the current products on error and retries the same page', async () => {
+    render(
+      <MemoryRouter>
         <CatalogPage />
       </MemoryRouter>,
     );
 
-    await screen.findByText('1 - 10 / 13 ürün gösteriliyor');
+    await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
+    vi.mocked(api.listProducts).mockRejectedValueOnce(new Error('request failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
+
+    await screen.findByRole('alert');
     expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(screen.getByRole('button', { name: 'Önceki sayfa' })).toBeDisabled();
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-asc' });
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'newest' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sonraki sayfa' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
 
-    await screen.findByText('11 - 13 / 13 ürün gösteriliyor');
-    expect(screen.getAllByRole('article')).toHaveLength(3);
-    expect(screen.getByRole('heading', { name: 'Ürün 11' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sonraki sayfa' })).toBeDisabled();
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'price-asc' });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Önceki sayfa' }));
-
-    await screen.findByText('1 - 10 / 13 ürün gösteriliyor');
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-asc' });
+    await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'newest' });
   });
 
   it('returns to the last available page from an old page link', async () => {
@@ -93,8 +132,63 @@ describe('CatalogPage pagination', () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText('11 - 13 / 13 ürün gösteriliyor');
+    await screen.findByText('21 - 23 / 23 ürün gösteriliyor');
     expect(api.listProducts).toHaveBeenNthCalledWith(1, { page: '8', limit: '10', saleMode: 'purchasable', sort: 'newest' });
-    expect(api.listProducts).toHaveBeenNthCalledWith(2, { page: '2', limit: '10', saleMode: 'purchasable', sort: 'newest' });
+    expect(api.listProducts).toHaveBeenNthCalledWith(2, { page: '3', limit: '10', saleMode: 'purchasable', sort: 'newest' });
+  });
+
+  it('starts a global product search from the header and keeps the query when loading more', async () => {
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<SiteChrome />}>
+            <Route element={<h1>Ana sayfa</h1>} index />
+            <Route element={<CatalogPage />} path="katalog" />
+          </Route>
+        </Routes>
+        <CatalogLocation />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Katalogda ara' }));
+    const form = screen.getByRole('search', { name: 'Mağaza araması' });
+    const input = within(form).getByRole('searchbox');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: '  DJI  Mini4  ' } });
+    fireEvent.submit(form);
+
+    await screen.findByText('“DJI Mini4” için 23 ürün bulundu.');
+    expect(screen.queryByRole('search', { name: 'Mağaza araması' })).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toHaveValue('DJI Mini4');
+    expect(screen.getByLabelText('Catalog location')).toHaveTextContent(/^\/katalog\?search=DJI\+Mini4$/);
+    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'DJI Mini4', sort: 'relevance', page: '1', limit: '10' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
+
+    await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
+    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'DJI Mini4', sort: 'relevance', page: '2', limit: '10' });
+  });
+
+  it('replaces the search term from the catalog and starts again at the first page', async () => {
+    render(
+      <MemoryRouter initialEntries={['/katalog?search=Mavic&page=2&saleMode=purchasable']}>
+        <CatalogPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('11 - 20 / 23 ürün gösteriliyor');
+    vi.mocked(api.listProducts).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 10,
+      availableFilters: { series: [], features: [], priceRange: { min: 0, max: 0 }, sorts: [] },
+    });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Osmo' } });
+    fireEvent.submit(screen.getByRole('search', { name: 'Katalog araması' }));
+
+    await screen.findByText('Ürün bulunamadı');
+    expect(screen.getByText('“Osmo” için 0 ürün bulundu.')).toBeInTheDocument();
+    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'Osmo', saleMode: 'purchasable', sort: 'relevance', page: '1', limit: '10' });
   });
 });

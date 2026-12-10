@@ -8,7 +8,7 @@ const querySchema = z.object({
   category: z.string().optional(),
   section: z.string().optional(),
   series: z.string().optional(),
-  search: z.string().optional(),
+  search: z.string().trim().max(120).optional(),
   minPrice: z.coerce.number().optional(),
   maxPrice: z.coerce.number().optional(),
   features: z.string().optional(),
@@ -45,7 +45,7 @@ export class CatalogService {
       limit: data.limit,
       availableFilters: {
         ...response.availableFilters,
-        sorts: ['newest', 'price-asc', 'price-desc', 'rating'],
+        sorts: [...(data.search ? ['relevance'] : []), 'newest', 'price-asc', 'price-desc', 'rating'],
       },
     };
   }
