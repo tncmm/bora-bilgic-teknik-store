@@ -97,7 +97,7 @@ export class CatalogRepository {
       prisma.product.findMany({
         where,
         include: includeProduct,
-        orderBy: this.getOrderBy(sort),
+        orderBy: [...this.getOrderBy(sort), { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

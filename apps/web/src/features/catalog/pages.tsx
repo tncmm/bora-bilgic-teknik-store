@@ -32,6 +32,8 @@ const listingRangePresets = [
   { label: '30.000 TL ve üzeri', min: '30000', max: '' },
 ];
 
+const catalogPageSize = 10;
+
 const storefrontCurationOrder: Record<string, string[]> = {
   drone: ['dji-mavic-3-pro', 'dji-air-3', 'dji-mini-4-pro', 'dji-avata-2', 'dji-inspire-3'],
   gimbal: ['dji-rs-3-pro', 'dji-rs-3-mini', 'dji-osmo-mobile-6', 'dji-ronin-4d'],
@@ -56,37 +58,31 @@ function useCategories() {
 }
 
 function useCatalogProducts(params: Record<string, string>) {
-  const [data, setData] = useState<CatalogListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const query = new URLSearchParams(params).toString();
+  const [result, setResult] = useState<{
+    query: string;
+    data: CatalogListResponse | null;
+    error: string | null;
+  } | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    void Promise.resolve().then(() => {
-      if (mounted) setLoading(true);
-    });
     api
-      .listProducts(params)
-      .then((response) => {
-        if (!mounted) return;
-        setData(response);
-        setError(null);
+      .listProducts(Object.fromEntries(new URLSearchParams(query)))
+      .then((data) => {
+        if (mounted) setResult({ query, data, error: null });
       })
-      .catch((nextError: Error) => {
-        if (!mounted) return;
-        setError(nextError.message);
-      })
-      .finally(() => {
-        if (!mounted) return;
-        setLoading(false);
+      .catch((error: Error) => {
+        if (mounted) setResult({ query, data: null, error: error.message });
       });
 
     return () => {
       mounted = false;
     };
-  }, [JSON.stringify(params)]);
+  }, [query]);
 
-  return { data, loading, error };
+  const loading = result?.query !== query;
+  return { data: result?.data ?? null, loading, error: loading ? null : result.error };
 }
 
 function StorefrontProductCard({ product }: { product: Product }) {
@@ -492,6 +488,8 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
   const categories = useCategories();
   const sectionSlug = forcedSection ?? routeCategorySlug ?? resolveListingSection(undefined, searchParams);
   const section = findSectionBySlug(sectionSlug);
+  const requestedPage = Number(searchParams.get('page') ?? '1');
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const params = Object.fromEntries(
     Object.entries({
       section: sectionSlug ?? '',
@@ -501,14 +499,24 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
       minPrice: searchParams.get('minPrice') ?? '',
       maxPrice: searchParams.get('maxPrice') ?? '',
       sort: searchParams.get('sort') ?? 'newest',
-      page: searchParams.get('page') ?? '1',
-      limit: '6',
+      page: String(page),
+      limit: String(catalogPageSize),
     }).filter(([, value]) => value),
   );
   const { data, error, loading } = useCatalogProducts(params);
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
+  const pageOutOfRange = !loading && data !== null && data.page > totalPages;
   const activeCategory = categories.find((item) => item.slug === sectionSlug);
   const selectedFeatures = searchParams.get('features')?.split(',').filter(Boolean) ?? [];
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    if (!pageOutOfRange) return;
+
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(totalPages));
+    setSearchParams(next, { replace: true });
+  }, [pageOutOfRange, searchParams, setSearchParams, totalPages]);
 
   function updateParam(key: string, value: string) {
     const next = new URLSearchParams(searchParams);
@@ -555,7 +563,8 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
           return (leftIndex === -1 ? 999 : leftIndex) - (rightIndex === -1 ? 999 : rightIndex);
         })
       : items;
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
+  const pageOffset = data ? (data.page - 1) * data.limit : 0;
+  const listingLoading = loading || pageOutOfRange;
 
   const catalogLabel = activeCategory?.name ?? section?.label ?? 'Katalog';
   // Forced bölüm rotaları (/drone gibi) kendi yolunu, kategori rotası
@@ -668,15 +677,16 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
               selectedFeatures={selectedFeatures}
             />
 
-            <div className="dji-listing-grid-shell">
-              {loading ? <p className="dji-muted">Ürünler yükleniyor...</p> : null}
-              {error ? <p className="dji-muted">{error}</p> : null}
-              {!loading && renderedItems.length === 0 ? (
+            <div aria-busy={listingLoading} className="dji-listing-grid-shell">
+              {listingLoading ? <p className="dji-muted">Ürünler yükleniyor...</p> : null}
+              {error ? (
+                <p className="dji-muted">{error}</p>
+              ) : !listingLoading && renderedItems.length === 0 ? (
                 <EmptyState
                   description="Filtreleri değiştirerek tekrar deneyin."
                   title="Ürün bulunamadı"
                 />
-              ) : (
+              ) : data && renderedItems.length > 0 ? (
                 <>
                   <div className="dji-product-grid">
                     {renderedItems.map((product) => (
@@ -685,29 +695,32 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
                   </div>
                   <div className="dji-pagination">
                     <span>
-                      {Math.min((Number(params.page ?? '1') - 1) * Number(params.limit ?? '6') + 1, data?.total ?? 0)} -{' '}
-                      {Math.min(Number(params.page ?? '1') * Number(params.limit ?? '6'), data?.total ?? 0)} / {data?.total ?? 0} ürün gösteriliyor
+                      {pageOffset + 1} - {pageOffset + renderedItems.length} / {data.total} ürün gösteriliyor
                     </span>
-                    <div className="dji-pagination__buttons">
-                      <button
-                        disabled={Number(params.page ?? '1') <= 1}
-                        onClick={() => updateParam('page', String(Math.max(1, Number(params.page ?? '1') - 1)))}
-                        type="button"
-                      >
-                        <span className="material-symbols-outlined">chevron_left</span>
-                      </button>
-                      <strong>{params.page ?? '1'}</strong>
-                      <button
-                        disabled={Number(params.page ?? '1') >= totalPages}
-                        onClick={() => updateParam('page', String(Math.min(totalPages, Number(params.page ?? '1') + 1)))}
-                        type="button"
-                      >
-                        <span className="material-symbols-outlined">chevron_right</span>
-                      </button>
-                    </div>
+                    {totalPages > 1 ? (
+                      <nav aria-label="Katalog sayfaları" className="dji-pagination__buttons">
+                        <button
+                          aria-label="Önceki sayfa"
+                          disabled={listingLoading || data.page <= 1}
+                          onClick={() => updateParam('page', String(data.page - 1))}
+                          type="button"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined">chevron_left</span>
+                        </button>
+                        <strong>{data.page} / {totalPages}</strong>
+                        <button
+                          aria-label="Sonraki sayfa"
+                          disabled={listingLoading || data.page >= totalPages}
+                          onClick={() => updateParam('page', String(data.page + 1))}
+                          type="button"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined">chevron_right</span>
+                        </button>
+                      </nav>
+                    ) : null}
                   </div>
                 </>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
