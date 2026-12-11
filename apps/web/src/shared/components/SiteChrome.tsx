@@ -53,8 +53,6 @@ export function SiteChrome() {
                 {section.label.toUpperCase()}
               </NavLink>
             ))}
-            <NavLink onClick={closePanels} to="/destek">DESTEK</NavLink>
-            <NavLink onClick={closePanels} to="/iletisim">İLETİŞİM</NavLink>
           </nav>
 
           <div className="dji-header__actions">
