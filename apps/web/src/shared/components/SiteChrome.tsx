@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { Category } from '@bora/types';
 
@@ -12,13 +12,46 @@ export function SiteChrome() {
   const { cartCount, isAuthenticated } = useSession();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const [compactMenu, setCompactMenu] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const navViewportRef = useRef<HTMLDivElement>(null);
+  const inlineNavRef = useRef<HTMLElement>(null);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
   const searchToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void api.listCategories().then(setCategories).catch(() => undefined);
+  }, []);
+
+  useLayoutEffect(() => {
+    const viewport = navViewportRef.current;
+    const nav = inlineNavRef.current;
+    const toggle = menuToggleRef.current;
+    const actions = toggle?.parentElement;
+    if (!viewport || !nav || !toggle || !actions) return;
+
+    const updateMenuLayout = () => {
+      const toggleWidth = toggle.getBoundingClientRect().width;
+      const toggleGap = toggleWidth ? Number.parseFloat(getComputedStyle(actions).columnGap) || 0 : 0;
+      // Measure the space the links would have with the menu button hidden.
+      const availableWidth = viewport.getBoundingClientRect().width + toggleWidth + toggleGap;
+      const needsDrawer = window.innerWidth <= 960 || nav.getBoundingClientRect().width > availableWidth + 0.5;
+      setCompactMenu(needsDrawer);
+      if (!needsDrawer) setMenuOpen(false);
+    };
+
+    updateMenuLayout();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(updateMenuLayout);
+    observer?.observe(viewport);
+    observer?.observe(nav);
+    window.addEventListener('resize', updateMenuLayout);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateMenuLayout);
+    };
   }, []);
 
   function closePanels() {
@@ -33,27 +66,31 @@ export function SiteChrome() {
     navigate({ pathname: '/katalog', search: new URLSearchParams({ search: query }).toString() });
   }
 
+  const navigationLinks = (
+    <>
+      <NavLink end onClick={closePanels} to="/">Anasayfa</NavLink>
+      {(categories.length > 0
+        ? categories.map((category) => ({ slug: category.slug, label: category.name, path: `/kategori/${category.slug}` }))
+        : storefrontSections
+      ).map((section) => (
+        <NavLink key={section.slug} onClick={closePanels} to={section.path}>{section.label}</NavLink>
+      ))}
+    </>
+  );
+
   return (
     <div className="dji-site-shell">
-      <header className="dji-header">
+      <header className={`dji-header${compactMenu ? ' dji-header--compact' : ''}`}>
         <div className="ui-shell dji-header__inner">
           <NavLink className="dji-wordmark" onClick={closePanels} to="/">
-            <img src="/logo.png" alt="Bora Bilgiç" className="dji-logo" />
+            <img src="/logo.png" alt="Bora Bilgiç" className="dji-logo" width={2013} height={375} />
           </NavLink>
 
-          <nav className={`dji-nav ${menuOpen ? 'is-open' : ''}`}>
-            <NavLink end onClick={closePanels} to="/">
-              ANASAYFA
-            </NavLink>
-            {(categories.length > 0
-              ? categories.map((category) => ({ slug: category.slug, label: category.name, path: `/kategori/${category.slug}` }))
-              : storefrontSections
-            ).map((section) => (
-              <NavLink key={section.slug} onClick={closePanels} to={section.path}>
-                {section.label.toUpperCase()}
-              </NavLink>
-            ))}
-          </nav>
+          <div className="dji-nav__viewport" ref={navViewportRef}>
+            <nav aria-hidden={compactMenu || undefined} aria-label="Ana menü" className="dji-nav dji-nav--inline" inert={compactMenu} ref={inlineNavRef}>
+              {navigationLinks}
+            </nav>
+          </div>
 
           <div className="dji-header__actions">
             <button
@@ -78,18 +115,35 @@ export function SiteChrome() {
               {cartCount > 0 ? <span className="dji-cart-count">{cartCount}</span> : null}
             </NavLink>
             <button
+              aria-controls={menuOpen ? 'storefront-menu' : undefined}
+              aria-expanded={menuOpen}
               aria-label="Menü"
               className="dji-header__toggle"
               onClick={() => {
                 setSearchOpen(false);
                 setMenuOpen((value) => !value);
               }}
+              ref={menuToggleRef}
               type="button"
             >
               <span className="material-symbols-outlined">menu</span>
             </button>
           </div>
         </div>
+        {compactMenu && menuOpen ? (
+          <nav
+            aria-label="Ana menü"
+            className="dji-nav dji-nav--drawer"
+            id="storefront-menu"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              setMenuOpen(false);
+              menuToggleRef.current?.focus();
+            }}
+          >
+            {navigationLinks}
+          </nav>
+        ) : null}
         {searchOpen ? (
           <div
             className="dji-header__search"
