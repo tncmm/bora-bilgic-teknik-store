@@ -192,7 +192,7 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 }
 
 export const api = {
-  listProducts(params?: Record<string, string>) {
+  listProducts(params?: Record<string, string> | URLSearchParams) {
     const search = new URLSearchParams(params);
     return request<CatalogListResponse>(`/products${search.toString() ? `?${search.toString()}` : ''}`);
   },

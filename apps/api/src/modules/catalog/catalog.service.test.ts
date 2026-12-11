@@ -52,6 +52,7 @@ describe('CatalogService', () => {
         ],
         total: 1,
         availableFilters: {
+          brands: [{ value: 'dji', label: 'DJI', count: 1 }],
           series: [{ value: 'Mavic Serisi', count: 1 }],
           features: [{ value: '4K Video', count: 1 }],
           priceRange: { min: 88999, max: 88999 },
@@ -64,6 +65,7 @@ describe('CatalogService', () => {
     const service = new CatalogService(repository as any);
     const response = await service.listProducts({
       section: 'drone',
+      brand: [' DJI ', 'dji', 'Canon, Inc.'],
       series: 'Mavic Serisi',
       features: '4K Video',
       minPrice: '1000',
@@ -75,6 +77,7 @@ describe('CatalogService', () => {
 
     expect(repository.listProducts).toHaveBeenCalledWith({
       section: 'drone',
+      brands: ['dji', 'canon, inc.'],
       series: 'Mavic Serisi',
       search: undefined,
       minPrice: 1000,

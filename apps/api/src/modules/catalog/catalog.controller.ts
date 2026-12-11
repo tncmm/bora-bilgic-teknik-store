@@ -6,7 +6,7 @@ export class CatalogController {
   constructor(private readonly service = new CatalogService()) {}
 
   listProducts = async (req: Request, res: Response) => {
-    const products = await this.service.listProducts(req.query as Record<string, string | undefined>);
+    const products = await this.service.listProducts(req.query);
     res.json(products);
   };
 

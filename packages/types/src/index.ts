@@ -9,6 +9,10 @@ export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'partially_refunded'
 /** Products are no longer DJI-only; the brand is a free-form label. */
 export type BrandName = string;
 
+export function normalizeCatalogBrand(brand: BrandName): string {
+  return brand.trim().normalize('NFC').toLowerCase();
+}
+
 /** Category slugs are user-managed now, so any string is valid. */
 export type CatalogSectionSlug = string;
 
@@ -124,6 +128,7 @@ export interface CatalogAvailableFilterOption {
 }
 
 export interface CatalogAvailableFilters {
+  brands: (CatalogAvailableFilterOption & { label: string })[];
   series: CatalogAvailableFilterOption[];
   features: CatalogAvailableFilterOption[];
   priceRange: {
@@ -454,7 +459,7 @@ export interface ProductFilters {
   section?: string;
   series?: string;
   search?: string;
-  brand?: string;
+  brand?: string | string[];
   minPrice?: string;
   maxPrice?: string;
   features?: string;

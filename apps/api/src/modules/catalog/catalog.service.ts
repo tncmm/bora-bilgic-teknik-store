@@ -1,3 +1,4 @@
+import { normalizeCatalogBrand } from '@bora/types';
 import { z } from 'zod';
 
 import { serializeCategory, serializeProduct } from '../../lib/serializers.js';
@@ -7,6 +8,7 @@ import { CatalogRepository } from './catalog.repository.js';
 const querySchema = z.object({
   category: z.string().optional(),
   section: z.string().optional(),
+  brand: z.union([z.string(), z.array(z.string())]).optional(),
   series: z.string().optional(),
   search: z.string().trim().max(120).optional(),
   minPrice: z.coerce.number().optional(),
@@ -22,10 +24,12 @@ const querySchema = z.object({
 export class CatalogService {
   constructor(private readonly repository = new CatalogRepository()) {}
 
-  async listProducts(query: Record<string, string | undefined>) {
+  async listProducts(query: unknown) {
     const data = querySchema.parse(query);
+    const brands = typeof data.brand === 'string' ? [data.brand] : data.brand;
     const response = await this.repository.listProducts({
       section: data.section ?? data.category,
+      brands: brands && [...new Set(brands.map(normalizeCatalogBrand).filter(Boolean))],
       series: data.series,
       search: data.search,
       minPrice: data.minPrice,

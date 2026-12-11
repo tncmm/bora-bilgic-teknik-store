@@ -1,6 +1,6 @@
 import type { Product } from '@bora/types';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../shared/api/client';
@@ -83,20 +83,30 @@ function CatalogLocation() {
   return <output aria-label="Catalog location">{pathname}{search}</output>;
 }
 
+function CatalogBackButton() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)} type="button">Geri</button>;
+}
+
+function catalogRequest(index = -1) {
+  return new URLSearchParams(vi.mocked(api.listProducts).mock.calls.at(index)?.[0]);
+}
+
 describe('CatalogPage pagination', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.listCategories).mockResolvedValue([]);
     vi.mocked(api.listProducts).mockImplementation(async (params) => {
-      const page = Number(params?.page);
-      const limit = Number(params?.limit);
+      const query = new URLSearchParams(params);
+      const page = Number(query.get('page'));
+      const limit = Number(query.get('limit'));
       const offset = (page - 1) * limit;
       return {
         items: products.slice(offset, offset + limit),
         total: products.length,
         page,
         limit,
-        availableFilters: { series: [], features: [], priceRange: { min: 1000, max: 1000 }, sorts: [] },
+        availableFilters: { brands: [], series: [], features: [], priceRange: { min: 1000, max: 1000 }, sorts: [] },
       };
     });
   });
@@ -112,7 +122,7 @@ describe('CatalogPage pagination', () => {
     await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
     const firstProduct = screen.getByRole('heading', { name: 'Ürün 1' });
     expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-asc' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '1', limit: '10', sort: 'price-asc' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
 
@@ -120,7 +130,7 @@ describe('CatalogPage pagination', () => {
     expect(screen.getAllByRole('article')).toHaveLength(20);
     expect(screen.getAllByRole('article')[10]).toHaveTextContent('Ürün 11');
     expect(screen.getByRole('heading', { name: 'Ürün 1' })).toBe(firstProduct);
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'price-asc' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '2', limit: '10', sort: 'price-asc' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
 
@@ -129,13 +139,13 @@ describe('CatalogPage pagination', () => {
     expect(screen.getByRole('heading', { name: 'Ürün 1' })).toBe(firstProduct);
     expect(screen.getAllByRole('article')).toHaveLength(23);
     expect(screen.queryByRole('button', { name: 'Daha fazla ürün göster' })).not.toBeInTheDocument();
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '3', limit: '10', sort: 'price-asc' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '3', limit: '10', sort: 'price-asc' });
 
     fireEvent.change(screen.getByDisplayValue('Fiyat Artan'), { target: { value: 'price-desc' } });
 
     await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
     expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '1', limit: '10', sort: 'price-desc' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '1', limit: '10', sort: 'price-desc' });
   });
 
   it('keeps the current products on error and retries the same page', async () => {
@@ -151,13 +161,13 @@ describe('CatalogPage pagination', () => {
 
     await screen.findByRole('alert');
     expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'newest' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '2', limit: '10', sort: 'newest' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
 
     await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(api.listProducts).toHaveBeenLastCalledWith({ page: '2', limit: '10', sort: 'newest' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ page: '2', limit: '10', sort: 'newest' });
   });
 
   it('returns to the last available page from an old page link', async () => {
@@ -168,8 +178,8 @@ describe('CatalogPage pagination', () => {
     );
 
     await screen.findByText('21 - 23 / 23 ürün gösteriliyor');
-    expect(api.listProducts).toHaveBeenNthCalledWith(1, { page: '8', limit: '10', saleMode: 'purchasable', sort: 'newest' });
-    expect(api.listProducts).toHaveBeenNthCalledWith(2, { page: '3', limit: '10', saleMode: 'purchasable', sort: 'newest' });
+    expect(Object.fromEntries(catalogRequest(0))).toEqual({ page: '8', limit: '10', saleMode: 'purchasable', sort: 'newest' });
+    expect(Object.fromEntries(catalogRequest(1))).toEqual({ page: '3', limit: '10', saleMode: 'purchasable', sort: 'newest' });
   });
 
   it('starts a global product search from the header and keeps the query when loading more', async () => {
@@ -196,12 +206,12 @@ describe('CatalogPage pagination', () => {
     expect(screen.queryByRole('search', { name: 'Mağaza araması' })).not.toBeInTheDocument();
     expect(screen.getByRole('searchbox')).toHaveValue('DJI Mini4');
     expect(screen.getByLabelText('Catalog location')).toHaveTextContent(/^\/katalog\?search=DJI\+Mini4$/);
-    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'DJI Mini4', sort: 'relevance', page: '1', limit: '10' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ search: 'DJI Mini4', sort: 'relevance', page: '1', limit: '10' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
 
     await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
-    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'DJI Mini4', sort: 'relevance', page: '2', limit: '10' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ search: 'DJI Mini4', sort: 'relevance', page: '2', limit: '10' });
   });
 
   it('replaces the search term from the catalog and starts again at the first page', async () => {
@@ -217,13 +227,78 @@ describe('CatalogPage pagination', () => {
       total: 0,
       page: 1,
       limit: 10,
-      availableFilters: { series: [], features: [], priceRange: { min: 0, max: 0 }, sorts: [] },
+      availableFilters: { brands: [], series: [], features: [], priceRange: { min: 0, max: 0 }, sorts: [] },
     });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Osmo' } });
     fireEvent.submit(screen.getByRole('search', { name: 'Katalog araması' }));
 
     await screen.findByText('Ürün bulunamadı');
     expect(screen.getByText('“Osmo” için 0 ürün bulundu.')).toBeInTheDocument();
-    expect(api.listProducts).toHaveBeenLastCalledWith({ search: 'Osmo', saleMode: 'purchasable', sort: 'relevance', page: '1', limit: '10' });
+    expect(Object.fromEntries(catalogRequest())).toEqual({ search: 'Osmo', saleMode: 'purchasable', sort: 'relevance', page: '1', limit: '10' });
+  });
+
+  it('renders brand checkboxes and preserves selections through filters, loading more and browser history', async () => {
+    const cameras = products.map((product, index) => ({ ...product, brand: index < 12 ? 'Sony' : 'Canon' }));
+    vi.mocked(api.listProducts).mockImplementation(async (params) => {
+      const query = new URLSearchParams(params);
+      const page = Number(query.get('page'));
+      const limit = Number(query.get('limit'));
+      const brands = query.getAll('brand');
+      const visible = cameras.filter((product) => !brands.length || brands.includes(product.brand.toLowerCase()));
+      return {
+        items: visible.slice((page - 1) * limit, page * limit), total: visible.length, page, limit,
+        availableFilters: {
+          brands: [{ label: 'Canon', value: 'canon', count: 11 }, { label: 'Sony', value: 'sony', count: 12 }],
+          series: [], features: [], priceRange: { min: 1000, max: 1000 }, sorts: [],
+        },
+      };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/kategori/aynasiz?search=Full+Frame&minPrice=900&brand=SONY&page=2']}>
+        <Routes><Route element={<CatalogPage />} path="/kategori/:slug" /></Routes>
+        <CatalogBackButton />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('11 - 12 / 12 ürün gösteriliyor');
+    const filtersToggle = screen.getByRole('button', { name: 'Filtreler' });
+    fireEvent.click(filtersToggle);
+    const brands = within(screen.getByRole('group', { name: 'MARKALAR' }));
+    const sony = brands.getByRole('checkbox', { name: 'Sony (12)' });
+    const canon = brands.getByRole('checkbox', { name: 'Canon (11)' });
+    expect(filtersToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sony).toBeChecked();
+    expect(canon).not.toBeChecked();
+
+    fireEvent.click(canon);
+
+    await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
+    expect(sony).toBeChecked();
+    expect(canon).toBeChecked();
+    expect(catalogRequest().getAll('brand')).toEqual(['sony', 'canon']);
+    expect(catalogRequest().get('section')).toBe('aynasiz');
+    expect(catalogRequest().get('search')).toBe('Full Frame');
+    expect(catalogRequest().get('minPrice')).toBe('900');
+    expect(catalogRequest().get('page')).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Daha fazla ürün göster' }));
+
+    await screen.findByText('1 - 20 / 23 ürün gösteriliyor');
+    expect(catalogRequest().getAll('brand')).toEqual(['sony', 'canon']);
+    expect(catalogRequest().get('page')).toBe('2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+
+    await screen.findByText('11 - 12 / 12 ürün gösteriliyor');
+    expect(sony).toBeChecked();
+    expect(canon).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'FİLTRELERİ TEMİZLE' }));
+
+    await screen.findByText('1 - 10 / 23 ürün gösteriliyor');
+    expect(sony).not.toBeChecked();
+    expect(catalogRequest().has('brand')).toBe(false);
+    expect(catalogRequest().get('search')).toBe('Full Frame');
   });
 });

@@ -1,3 +1,4 @@
+import { normalizeCatalogBrand } from '@bora/types';
 import { Prisma } from '@prisma/client';
 
 import { prisma } from '../../db/prisma.js';
@@ -9,11 +10,31 @@ const includeProduct = {
   specs: true,
 } satisfies Prisma.ProductInclude;
 
-const filterProductSelect = { series: true, featureTags: true, price: true, isPurchasable: true } satisfies Prisma.ProductSelect;
+const filterProductSelect = { brand: true, series: true, featureTags: true, price: true, isPurchasable: true } satisfies Prisma.ProductSelect;
 
 type FilterProduct = Prisma.ProductGetPayload<{ select: typeof filterProductSelect }>;
 
-function getAvailableFilters(products: FilterProduct[]) {
+function getBrandOptions(products: FilterProduct[]) {
+  const brands = new Map<string, { count: number; labels: Map<string, number> }>();
+
+  for (const { brand } of products) {
+    const value = normalizeCatalogBrand(brand);
+    if (!value) continue;
+
+    const option = brands.get(value) ?? { count: 0, labels: new Map<string, number>() };
+    const label = brand.trim().normalize('NFC');
+    option.count += 1;
+    option.labels.set(label, (option.labels.get(label) ?? 0) + 1);
+    brands.set(value, option);
+  }
+
+  return Array.from(brands, ([value, { count, labels }]) => {
+    const [[label]] = [...labels].sort(([left, leftCount], [right, rightCount]) => rightCount - leftCount || left.localeCompare(right, 'tr'));
+    return { value, label, count };
+  }).sort((left, right) => left.label.localeCompare(right.label, 'tr'));
+}
+
+function getAvailableFilters(products: FilterProduct[], brandProducts: FilterProduct[]) {
   const series = new Map<string, number>();
   const features = new Map<string, number>();
   let min = Infinity;
@@ -32,6 +53,7 @@ function getAvailableFilters(products: FilterProduct[]) {
   }
 
   return {
+    brands: getBrandOptions(brandProducts),
     series: Array.from(series, ([value, count]) => ({ value, count })),
     features: Array.from(features, ([value, count]) => ({ value, count })),
     priceRange: min === Infinity ? { min: 0, max: 0 } : { min, max },
@@ -57,6 +79,7 @@ function resolveSectionSlugs(section?: string) {
 
 export interface CatalogQuery {
   section?: string;
+  brands?: string[];
   series?: string;
   search?: string;
   minPrice?: number;
@@ -69,8 +92,13 @@ export interface CatalogQuery {
   onlyBestseller?: boolean;
 }
 
+function matchesSeriesAndFeatures(product: FilterProduct, filters: Pick<CatalogQuery, 'series' | 'features'>) {
+  return (!filters.series || filters.series === product.series)
+    && (!filters.features || filters.features.every((feature) => product.featureTags.includes(feature)));
+}
+
 export class CatalogRepository {
-  private buildWhere(filters: Omit<CatalogQuery, 'page' | 'limit' | 'sort' | 'search'>) {
+  private buildWhere(filters: Omit<CatalogQuery, 'page' | 'limit' | 'sort' | 'search' | 'brands'>) {
     const sectionSlugs = resolveSectionSlugs(filters.section);
 
     return {
@@ -123,8 +151,8 @@ export class CatalogRepository {
   }
 
   async listProducts(filters: CatalogQuery) {
-    const { page, limit, sort, search, ...whereFilters } = filters;
-    const where = this.buildWhere(whereFilters);
+    const { page, limit, sort, search, brands, ...whereFilters } = filters;
+    const baseWhere = this.buildWhere(whereFilters);
     const filterBaseWhere = this.buildWhere({
       ...whereFilters,
       series: undefined,
@@ -133,6 +161,8 @@ export class CatalogRepository {
     const orderBy: Prisma.ProductOrderByWithRelationInput[] = [...this.getOrderBy(sort), { id: 'asc' }];
     const offset = (page - 1) * limit;
     const priceSort = sort === 'price-asc' || sort === 'price-desc';
+    const selectedBrands = new Set(brands);
+    const matchesBrand = (product: FilterProduct) => selectedBrands.size === 0 || selectedBrands.has(normalizeCatalogBrand(product.brand));
 
     if (search) {
       const candidates = await prisma.product.findMany({
@@ -143,7 +173,6 @@ export class CatalogRepository {
           id: true,
           name: true,
           sku: true,
-          brand: true,
           slug: true,
           shortDescription: true,
           description: true,
@@ -154,10 +183,8 @@ export class CatalogRepository {
         const score = match(product);
         return score === null ? [] : [{ product, score }];
       });
-      let results = searchResults.filter(({ product }) =>
-        (!whereFilters.series || whereFilters.series === product.series)
-        && (!whereFilters.features || whereFilters.features.every((feature) => product.featureTags.includes(feature))),
-      );
+      const matchesBeforeBrand = searchResults.filter(({ product }) => matchesSeriesAndFeatures(product, whereFilters));
+      let results = matchesBeforeBrand.filter(({ product }) => matchesBrand(product));
       if (!sort || sort === 'relevance') results.sort((left, right) => right.score - left.score);
       if (priceSort) {
         const quotes = results.filter(({ product }) => !product.isPurchasable);
@@ -165,9 +192,14 @@ export class CatalogRepository {
         results = [...results.filter(({ product }) => product.isPurchasable), ...quotes];
       }
 
-      const ids = results.slice(offset, offset + limit).map(({ product }) => product.id);
+      const pageProducts = results.slice(offset, offset + limit).map(({ product }) => product);
+      const ids = pageProducts.map((product) => product.id);
       const products = ids.length ? await prisma.product.findMany({
-        where: { ...where, id: { in: ids } },
+        where: {
+          ...baseWhere,
+          id: { in: ids },
+          ...(selectedBrands.size ? { brand: { in: [...new Set(pageProducts.map((product) => product.brand))] } } : {}),
+        },
         include: includeProduct,
       }) : [];
       const productsById = new Map(products.map((product) => [product.id, product]));
@@ -175,12 +207,19 @@ export class CatalogRepository {
       return {
         items: ids.flatMap((id) => productsById.get(id) ?? []),
         total: results.length,
-        availableFilters: getAvailableFilters(searchResults.map(({ product }) => product)),
+        availableFilters: getAvailableFilters(
+          searchResults.map(({ product }) => product).filter(matchesBrand),
+          matchesBeforeBrand.map(({ product }) => product),
+        ),
       };
     }
 
+    const filterProductsRequest = Promise.resolve(prisma.product.findMany({ where: filterBaseWhere, select: filterProductSelect }));
+    // Use the original stored brands for the database predicate, including legacy whitespace and casing.
+    const brandProducts = selectedBrands.size ? (await filterProductsRequest).filter(matchesBrand) : undefined;
+    const where = brandProducts ? { ...baseWhere, brand: { in: [...new Set(brandProducts.map((product) => product.brand))] } } : baseWhere;
     const [items, total, filterProducts] = await Promise.all([
-      priceSort && !where.isPurchasable ? this.listByPrice(where, orderBy, offset, limit) : prisma.product.findMany({
+      priceSort && !baseWhere.isPurchasable ? this.listByPrice(where, orderBy, offset, limit) : prisma.product.findMany({
         where,
         include: includeProduct,
         orderBy,
@@ -188,16 +227,16 @@ export class CatalogRepository {
         take: limit,
       }),
       prisma.product.count({ where }),
-      prisma.product.findMany({
-        where: filterBaseWhere,
-        select: filterProductSelect,
-      }),
+      filterProductsRequest,
     ]);
 
     return {
       items,
       total,
-      availableFilters: getAvailableFilters(filterProducts),
+      availableFilters: getAvailableFilters(
+        brandProducts ?? filterProducts,
+        filterProducts.filter((product) => matchesSeriesAndFeatures(product, whereFilters)),
+      ),
     };
   }
 

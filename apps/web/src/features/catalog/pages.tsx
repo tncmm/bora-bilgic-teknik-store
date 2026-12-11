@@ -1,5 +1,6 @@
 import { Badge, Button, EmptyState } from '@bora/ui';
-import type { CatalogListResponse, CatalogSectionSlug, Category, Product, ProductDetailSection, ProductPackageOption, SiteSettings } from '@bora/types';
+import { normalizeCatalogBrand } from '@bora/types';
+import type { CatalogAvailableFilters, CatalogListResponse, CatalogSectionSlug, Category, Product, ProductDetailSection, ProductPackageOption, SiteSettings } from '@bora/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -59,7 +60,7 @@ function useCategories() {
   return categories;
 }
 
-function useCatalogProducts(params: Record<string, string>) {
+function useCatalogProducts(params: Record<string, string> | URLSearchParams) {
   const query = new URLSearchParams(params).toString();
   const [result, setResult] = useState<{
     query: string;
@@ -70,7 +71,7 @@ function useCatalogProducts(params: Record<string, string>) {
   useEffect(() => {
     let mounted = true;
     api
-      .listProducts(Object.fromEntries(new URLSearchParams(query)))
+      .listProducts(new URLSearchParams(query))
       .then((data) => {
         if (mounted) setResult({ query, data, error: null });
       })
@@ -358,24 +359,30 @@ export function HomePage() {
 
 function ListingSidebar({
   activeSeries,
+  availableBrands,
   availableFeatures,
   availableSeries,
   minPrice,
   maxPrice,
   onSetSeries,
+  onToggleBrand,
   onToggleFeature,
+  selectedBrands,
   selectedFeatures,
   onSelectRange,
   onClear,
   open,
 }: {
   activeSeries: string;
+  availableBrands: CatalogAvailableFilters['brands'];
   availableFeatures: Array<{ value: string; count: number }>;
   availableSeries: Array<{ value: string; count: number }>;
   minPrice: string;
   maxPrice: string;
   onSetSeries: (value: string) => void;
+  onToggleBrand: (value: string) => void;
   onToggleFeature: (value: string) => void;
+  selectedBrands: Set<string>;
   selectedFeatures: string[];
   onSelectRange: (min: string, max: string) => void;
   onClear: () => void;
@@ -414,6 +421,20 @@ function ListingSidebar({
           </button>
         ))}
       </div>
+
+      {availableBrands.length > 0 ? (
+        <div aria-labelledby="catalog-brands" className="dji-sidebar__group" role="group">
+          <h3 id="catalog-brands">MARKALAR</h3>
+          <div className="dji-sidebar__checks">
+            {availableBrands.map(({ value, label, count }) => (
+              <label className="dji-check-row" key={value}>
+                <input checked={selectedBrands.has(value)} onChange={() => onToggleBrand(value)} type="checkbox" />
+                <span>{label} ({count})</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="dji-sidebar__group">
         <h3>FİYAT ARALIĞI</h3>
@@ -497,8 +518,9 @@ function sortCatalogPage(items: Product[], order?: string[]) {
   });
 }
 
-function CatalogProductGrid({ initialData, params }: { initialData: CatalogListResponse; params: Record<string, string> }) {
-  const order = params.sort === 'newest' && !params.search ? storefrontCurationOrder[params.section] : undefined;
+function CatalogProductGrid({ initialData, params }: { initialData: CatalogListResponse; params: URLSearchParams }) {
+  const section = params.get('section');
+  const order = section && params.get('sort') === 'newest' && !params.has('search') ? storefrontCurationOrder[section] : undefined;
   const [data, setData] = useState(() => ({ ...initialData, items: sortCatalogPage(initialData.items, order) }));
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -511,7 +533,9 @@ function CatalogProductGrid({ initialData, params }: { initialData: CatalogListR
     setLoadingMore(true);
     setLoadError(null);
     try {
-      const next = await api.listProducts({ ...params, page: String(data.page + 1) });
+      const nextParams = new URLSearchParams(params);
+      nextParams.set('page', String(data.page + 1));
+      const next = await api.listProducts(nextParams);
       const loadedIds = new Set(data.items.map((product) => product.id));
       const nextItems = sortCatalogPage(next.items, order).filter((product) => !loadedIds.has(product.id));
       setData({ ...next, items: [...data.items, ...nextItems] });
@@ -556,7 +580,8 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
   const sort = requestedSort === 'relevance' && !search ? defaultSort : requestedSort || defaultSort;
   const requestedPage = Number(searchParams.get('page') ?? '1');
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const params = Object.fromEntries(
+  const selectedBrands = new Set(searchParams.getAll('brand').map(normalizeCatalogBrand).filter(Boolean));
+  const params = new URLSearchParams(
     Object.entries({
       section: sectionSlug ?? '',
       search,
@@ -570,10 +595,17 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
       limit: String(catalogPageSize),
     }).filter(([, value]) => value),
   );
+  for (const brand of selectedBrands) params.append('brand', brand);
+
   const { data, error, loading } = useCatalogProducts(params);
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   const pageOutOfRange = !loading && data !== null && data.page > totalPages;
   const activeCategory = categories.find((item) => item.slug === sectionSlug);
+  const brands = data?.availableFilters.brands ?? [];
+  const availableBrands = [
+    ...brands,
+    ...[...selectedBrands].filter((value) => !brands.some((brand) => brand.value === value)).map((value) => ({ value, label: value, count: 0 })),
+  ];
   const selectedFeatures = searchParams.get('features')?.split(',').filter(Boolean) ?? [];
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -598,6 +630,17 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
       ? selectedFeatures.filter((item) => item !== feature)
       : [...selectedFeatures, feature];
     updateParam('features', nextValues.join(','));
+  }
+
+  function toggleBrand(brand: string) {
+    const next = new URLSearchParams(searchParams);
+    const nextBrands = new Set(selectedBrands);
+    if (!nextBrands.delete(brand)) nextBrands.add(brand);
+
+    next.delete('brand');
+    for (const value of nextBrands) next.append('brand', value);
+    next.delete('page');
+    setSearchParams(next);
   }
 
   function selectRange(min: string, max: string) {
@@ -737,6 +780,7 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
           <div className="dji-listing-layout">
             <ListingSidebar
               activeSeries={searchParams.get('series') ?? ''}
+              availableBrands={availableBrands}
               availableFeatures={data?.availableFilters.features ?? []}
               availableSeries={data?.availableFilters.series ?? []}
               maxPrice={searchParams.get('maxPrice') ?? ''}
@@ -744,8 +788,10 @@ export function CatalogPage({ forcedSection }: { forcedSection?: CatalogSectionS
               onClear={clearFilters}
               onSelectRange={selectRange}
               onSetSeries={(value) => updateParam('series', value)}
+              onToggleBrand={toggleBrand}
               onToggleFeature={toggleFeature}
               open={filtersOpen}
+              selectedBrands={selectedBrands}
               selectedFeatures={selectedFeatures}
             />
 
