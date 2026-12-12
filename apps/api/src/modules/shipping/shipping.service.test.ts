@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { AppError } from '../../lib/app-error.js';
+import { sendMail } from '../../lib/mail/transport.js';
 import { ShippingService } from './shipping.service.js';
+
+vi.mock('../../lib/mail/transport.js', () => ({
+  isMailConfigured: vi.fn(() => true),
+  sendMail: vi.fn(async () => undefined),
+}));
 
 vi.mock('../../lib/yurtici.js', async (importOriginal) => {
   // Refund-style transport tests below exercise the real client, which reads
@@ -53,13 +59,13 @@ const paidOrder = {
 const refundFixture = {
   id: 'refundabcd1234',
   returnCode: null as string | null,
-  order: paidOrder,
+  order: { ...paidOrder, customerEmail: 'musteri@example.com' },
 };
 
 function createRefundRepository(refund: typeof refundFixture | null = refundFixture) {
   return {
     findRefundById: vi.fn(async () => refund),
-    setRefundReturnCode: vi.fn(async (_id: string, data: { returnCode: string }) => ({ ...refundFixture, ...data })),
+    setRefundReturnCode: vi.fn(async () => ({ count: 1 })),
   };
 }
 
@@ -468,9 +474,10 @@ describe('ShippingService.cancelShipmentForOrder', () => {
 describe('ShippingService.createReturnCodeForRefund', () => {
   afterEach(() => {
     vi.mocked(saveReturnShipmentCode).mockReset();
+    vi.mocked(sendMail).mockClear();
   });
 
-  it('generates an IAD code, sends it to the vendor and persists it', async () => {
+  it('emails the customer the code after saving it with the vendor and in the database', async () => {
     const repository = createRefundRepository();
     const service = new ShippingService(repository as any);
 
@@ -481,7 +488,13 @@ describe('ShippingService.createReturnCodeForRefund', () => {
       expect.objectContaining({ returnCode: 'IAD-ABCD1234', maxCount: 1 }),
     );
     expect(repository.setRefundReturnCode).toHaveBeenCalledWith('refundabcd1234', expect.objectContaining({ returnCode: 'IAD-ABCD1234' }));
-    expect(result.validUntil).toBeTruthy();
+    const validUntil = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long' }).format(new Date(result.validUntil!));
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: 'musteri@example.com',
+      subject: 'İade kargo kodunuz hazır — BBT-2026-0001',
+      text: expect.stringContaining(`IAD-ABCD1234. ${validUntil}`),
+    }));
+    expect(repository.setRefundReturnCode).toHaveBeenCalledBefore(vi.mocked(sendMail));
   });
 
   it('rejects duplicate return codes with 409 and missing refunds with 404', async () => {
@@ -491,6 +504,15 @@ describe('ShippingService.createReturnCodeForRefund', () => {
 
     const service = new ShippingService(createRefundRepository(null) as any);
     await expect(service.createReturnCodeForRefund('refundabcd1234')).rejects.toMatchObject({ statusCode: 404 });
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('skips the email if another request already persisted the code', async () => {
+    const repository = createRefundRepository();
+    repository.setRefundReturnCode.mockResolvedValueOnce({ count: 0 });
+
+    await expect(new ShippingService(repository as any).createReturnCodeForRefund('refundabcd1234')).rejects.toMatchObject({ statusCode: 409 });
+    expect(sendMail).not.toHaveBeenCalled();
   });
 });
 

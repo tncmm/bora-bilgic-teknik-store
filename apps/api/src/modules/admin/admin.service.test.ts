@@ -1,7 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '../../lib/app-error.js';
+import { sendMail } from '../../lib/mail/transport.js';
+import { requestRefund } from '../../lib/paytr.js';
 import { AdminService } from './admin.service.js';
+
+vi.mock('../../lib/mail/transport.js', () => ({
+  isMailConfigured: vi.fn(() => true),
+  sendMail: vi.fn(async () => undefined),
+}));
+
+vi.mock('../../lib/paytr.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/paytr.js')>(),
+  requestRefund: vi.fn(),
+}));
 
 describe('AdminService', () => {
   it('creates a quote-only product without a price and requires one to enable online sales', async () => {
@@ -251,5 +263,81 @@ describe('AdminService', () => {
 
     await expect(service.deleteBrand('DJI')).rejects.toMatchObject({ statusCode: 409 });
     expect(repository.deleteBrand).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminService refund email', () => {
+  const refund = { id: 'refund-1', status: 'PENDING', amount: 25 };
+  const order = {
+    id: 'order-1',
+    orderNumber: 'BBT-TEST',
+    status: 'DELIVERED',
+    paymentStatus: 'PAID',
+    paymentRef: 'paytr-order-1',
+    customerEmail: 'musteri@example.com',
+    shippingName: 'Ada & Deniz',
+    createdAt: new Date('2026-08-29T10:00:00.000Z'),
+    total: 100,
+    items: [],
+    refunds: [],
+  };
+
+  function createRepository(customerRequest = false) {
+    return {
+      getOrder: vi.fn().mockResolvedValue({ ...order, refunds: customerRequest ? [refund] : [] }),
+      createRefund: vi.fn().mockResolvedValue(refund),
+      completeRefund: vi.fn().mockResolvedValue({
+        ...order, paymentStatus: 'PARTIALLY_REFUNDED', refundedAmount: 25,
+      }),
+      markRefundFailed: vi.fn(),
+      recordRefundFailure: vi.fn(),
+    };
+  }
+
+  beforeEach(() => {
+    vi.mocked(requestRefund).mockReset().mockResolvedValue({ referenceNo: 'paytr-refund-1' });
+    vi.mocked(sendMail).mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(['manual', 'customer'])('emails a completed %s refund after persistence', async (source) => {
+    const repository = createRepository(source === 'customer');
+    const payload = source === 'customer' ? { refundId: refund.id } : { manualAmount: 25 };
+
+    await new AdminService(repository as any).refundOrder(order.id, 'admin-1', payload);
+
+    expect(requestRefund).toHaveBeenCalledWith({ merchantOid: order.paymentRef, amount: 25 });
+    expect(repository.completeRefund).toHaveBeenCalledBefore(vi.mocked(sendMail));
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: order.customerEmail,
+      subject: 'Para iadeniz tamamlandı — BBT-TEST',
+      text: expect.stringContaining('₺25,00'),
+      html: expect.stringContaining('Ada &amp; Deniz'),
+    }));
+  });
+
+  it('does not email the customer when PayTR rejects the refund', async () => {
+    const repository = createRepository();
+    vi.mocked(requestRefund).mockRejectedValueOnce(new Error('PayTR rejected refund'));
+
+    await expect(new AdminService(repository as any).refundOrder(order.id, 'admin-1', { manualAmount: 25 }))
+      .rejects.toThrow('PayTR rejected refund');
+    expect(repository.completeRefund).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('keeps a completed refund successful when SMTP fails', async () => {
+    const repository = createRepository();
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(sendMail).mockRejectedValueOnce(new Error('SMTP unavailable'));
+
+    await expect(new AdminService(repository as any).refundOrder(order.id, 'admin-1', { manualAmount: 25 }))
+      .resolves.toMatchObject({ paymentStatus: 'partially_refunded', refundedAmount: 25 });
+    expect(repository.markRefundFailed).not.toHaveBeenCalled();
+    expect(repository.recordRefundFailure).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith('[REFUND] Customer email failed', expect.objectContaining({ orderId: order.id, event: 'completed' }));
   });
 });

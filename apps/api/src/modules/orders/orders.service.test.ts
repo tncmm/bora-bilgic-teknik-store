@@ -1,7 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '../../lib/app-error.js';
+import { sendMail } from '../../lib/mail/transport.js';
 import { OrdersService } from './orders.service.js';
+
+vi.mock('../../lib/mail/transport.js', () => ({
+  isMailConfigured: vi.fn(() => true),
+  sendMail: vi.fn(async () => undefined),
+}));
+
+vi.mock('../../lib/crypto.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/crypto.js')>(),
+  decryptBillingIdentity: vi.fn(() => 'guest-tracking-token'),
+}));
 
 const paidOrder = {
   id: 'order-1',
@@ -39,6 +50,10 @@ const paidOrder = {
 };
 
 describe('OrdersService', () => {
+  beforeEach(() => {
+    vi.mocked(sendMail).mockClear();
+  });
+
   it('lists serialized orders for the user', async () => {
     const repository = {
       listOrdersForUser: vi.fn().mockResolvedValue([paidOrder]),
@@ -65,9 +80,11 @@ describe('OrdersService', () => {
     await expect(service.getOrderForUser('user-1', 'missing-order')).rejects.toBeInstanceOf(AppError);
   });
 
-  it('creates an item-level refund request for a paid order', async () => {
+  it.each(['account', 'guest'])('creates and emails an item-level refund request for a %s order', async (channel) => {
     const order = {
       ...paidOrder,
+      userId: channel === 'account' ? 'user-1' : null,
+      trackingTokenEncrypted: channel === 'guest' ? 'encrypted-token' : null,
       items: [
         {
           id: 'item-1',
@@ -113,21 +130,31 @@ describe('OrdersService', () => {
     const repository = {
       listOrdersForUser: vi.fn(),
       findOrderForUser: vi.fn().mockResolvedValue(order),
+      findOrderByTrackingToken: vi.fn().mockResolvedValue(order),
       createRefundRequest: vi.fn().mockResolvedValue(updatedOrder),
     };
 
     const service = new OrdersService(repository as any);
-    const response = await service.createRefundRequestForUser('user-1', 'order-1', {
+    const payload = {
       items: [{ orderItemId: 'item-1', quantity: 1 }],
       reason: 'Yanlis urun',
       note: 'Bir adetini iade etmek istiyorum.',
-    });
+    };
+    const response = channel === 'account'
+      ? await service.createRefundRequestForUser('user-1', 'order-1', payload)
+      : await service.createRefundRequestByTrackingToken('guest-tracking-token', payload);
 
     expect(repository.createRefundRequest).toHaveBeenCalledWith('order-1', expect.objectContaining({
       amount: 1000,
-      requestedByUserId: 'user-1',
+      requestedByUserId: channel === 'account' ? 'user-1' : undefined,
       items: [expect.objectContaining({ orderItemId: 'item-1', quantity: 1, lineTotal: 1000 })],
     }));
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: 'musteri@example.com',
+      subject: 'İade talebiniz alındı — BBT-TEST',
+      text: expect.stringContaining(channel === 'account' ? '/siparislerim/order-1' : '/siparis-takip/guest-tracking-token'),
+    }));
+    expect(repository.createRefundRequest).toHaveBeenCalledBefore(vi.mocked(sendMail));
     expect(response.items[0]?.pendingRefundQuantity).toBe(1);
     expect(response.items[0]?.refundableQuantity).toBe(1);
   });
@@ -167,5 +194,6 @@ describe('OrdersService', () => {
       note: 'Iki adet iade etmek istiyorum.',
     })).rejects.toBeInstanceOf(AppError);
     expect(repository.createRefundRequest).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
   });
 });

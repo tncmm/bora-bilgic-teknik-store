@@ -48,8 +48,8 @@ export class ShippingRepository {
   }
 
   setRefundReturnCode(refundId: string, data: { returnCode: string; returnCodeValidUntil: Date }) {
-    return prisma.refund.update({
-      where: { id: refundId },
+    return prisma.refund.updateMany({
+      where: { id: refundId, returnCode: null },
       data,
     });
   }

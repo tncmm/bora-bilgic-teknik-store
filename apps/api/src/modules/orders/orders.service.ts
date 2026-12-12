@@ -1,4 +1,5 @@
 import { AppError } from '../../lib/app-error.js';
+import { sendRefundNotification } from '../../lib/mail/refund-notifications.js';
 import { buildRefundSelection } from '../../lib/refunds.js';
 import { serializeOrder } from '../../lib/serializers.js';
 import { OrdersRepository } from './orders.repository.js';
@@ -77,6 +78,7 @@ export class OrdersService {
       items: selection.items,
     });
 
+    await sendRefundNotification(order, { type: 'requested', amount: selection.amount });
     return serializeOrder(updatedOrder);
   }
 }

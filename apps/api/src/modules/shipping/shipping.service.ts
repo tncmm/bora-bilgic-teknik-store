@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { env } from '../../config/env.js';
 import { AppError } from '../../lib/app-error.js';
+import { sendRefundNotification } from '../../lib/mail/refund-notifications.js';
 import { buildYurticiTrackingUrl, cancelShipment, createShipment, isYurticiConfigured, queryShipment, saveReturnShipmentCode } from '../../lib/yurtici.js';
 import { ShippingRepository } from './shipping.repository.js';
 
@@ -41,6 +42,8 @@ interface CargoOrder {
   orderNumber: string;
   paymentStatus: string;
   customerEmail?: string | null;
+  trackingTokenEncrypted?: string | null;
+  userId?: string | null;
   shippingName: string;
   shippingPhone: string;
   shippingCity: string;
@@ -314,10 +317,15 @@ export class ShippingService {
       throw error instanceof AppError ? error : new AppError('Iade kargo kodu olusturulamadi.', 502);
     }
 
-    await this.repository.setRefundReturnCode(refund.id, {
+    const saved = await this.repository.setRefundReturnCode(refund.id, {
       returnCode,
       returnCodeValidUntil: validUntil,
     });
+    if (saved.count === 0) {
+      throw new AppError('Bu iade icin zaten kargo iade kodu olusturulmus.', 409);
+    }
+
+    await sendRefundNotification(refund.order, { type: 'return-code', code: returnCode, validUntil });
 
     return {
       refundId: refund.id,

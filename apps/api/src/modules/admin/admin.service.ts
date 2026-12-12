@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { AppError } from '../../lib/app-error.js';
 import { decryptBillingIdentity } from '../../lib/crypto.js';
+import { sendRefundNotification } from '../../lib/mail/refund-notifications.js';
 import { sendMail } from '../../lib/mail/transport.js';
 import { invoiceReadyEmail, orderStatusChangedEmail } from '../../lib/mail/templates.js';
 import { env } from '../../config/env.js';
@@ -621,13 +622,13 @@ export class AdminService {
       });
     }
 
+    let updatedOrder: Awaited<ReturnType<AdminRepository['completeRefund']>>;
     try {
       const paytrResult = await requestRefund({ merchantOid: order.paymentRef, amount });
-      const updatedOrder = await this.repository.completeRefund(refund.id, {
+      updatedOrder = await this.repository.completeRefund(refund.id, {
         paytrReference: paytrResult.referenceNo,
         restock: data.restock,
       });
-      return serializeOrder(updatedOrder);
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'PayTR iadesi basarisiz.';
       if (isRetryablePaytrRefundError(error)) {
@@ -637,6 +638,9 @@ export class AdminService {
       }
       throw error;
     }
+
+    await sendRefundNotification(updatedOrder, { type: 'completed', amount });
+    return serializeOrder(updatedOrder);
   }
 
   async uploadOrderInvoice(id: string, payload: unknown) {

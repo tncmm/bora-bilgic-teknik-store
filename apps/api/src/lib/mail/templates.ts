@@ -205,6 +205,48 @@ Faturayı İndir
   return { subject, html, text };
 }
 
+export type RefundEmailEvent =
+  | { type: 'requested'; amount: number }
+  | { type: 'return-code'; code: string; validUntil: Date }
+  | { type: 'completed'; amount: number };
+
+const refundCurrency = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+const returnCodeDate = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long' });
+
+function refundEmailCopy(orderNumber: string, event: RefundEmailEvent) {
+  switch (event.type) {
+    case 'requested':
+      return {
+        title: 'İade talebiniz alındı',
+        detail: `${orderNumber} numaralı siparişiniz için ${refundCurrency.format(event.amount)} tutarındaki iade talebiniz incelemeye alındı.`,
+      };
+    case 'return-code':
+      return {
+        title: 'İade kargo kodunuz hazır',
+        detail: `${orderNumber} numaralı siparişinizin iade kargo kodu ${event.code}. ${returnCodeDate.format(event.validUntil)} tarihine kadar kodu bir Yurtiçi Kargo şubesinde göstererek iade paketinizi ücretsiz gönderebilirsiniz.`,
+      };
+    case 'completed':
+      return {
+        title: 'Para iadeniz tamamlandı',
+        detail: `${orderNumber} numaralı siparişiniz için ${refundCurrency.format(event.amount)} ödeme yönteminize iade edildi. Tutarın hesabınıza yansıma süresi bankanıza göre değişebilir.`,
+      };
+  }
+}
+
+export function refundUpdateEmail(input: { name: string; orderNumber: string; trackingUrl?: string }, event: RefundEmailEvent) {
+  const { title, detail } = refundEmailCopy(input.orderNumber, event);
+  const subject = `${title} — ${input.orderNumber}`;
+  const html = wrapEmail(`
+<h2 style="margin:0 0 16px;font-size:20px;color:#1a1a2e;">${title}</h2>
+<p style="margin:0 0 12px;font-size:15px;color:#333;">Merhaba ${escapeHtml(input.name)},</p>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#333;">${escapeHtml(detail)}</p>
+${input.trackingUrl ? `<p style="margin:0;font-size:15px;"><a href="${escapeHtml(input.trackingUrl)}" style="color:#1a1a2e;">Sipariş detayını görüntüle</a></p>` : ''}
+`);
+  const text = `Merhaba ${input.name},\n\n${detail}${input.trackingUrl ? `\n\nSipariş detayını görüntülemek için: ${input.trackingUrl}` : ''}`;
+
+  return { subject, html, text };
+}
+
 export function supportTicketReceivedEmail(input: { name: string; ticketNumber: string; trackingUrl: string; quote?: boolean }) {
   const kind = input.quote ? 'Teklif' : 'Destek';
   const subject = `${kind} talebiniz alındı — ${input.ticketNumber}`;
