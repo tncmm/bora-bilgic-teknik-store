@@ -129,3 +129,19 @@ describe('api client — access token sessiz yenileme', () => {
     unsubscribe();
   });
 });
+
+it('admin siparişlerini inceleme kayıtları dahil oluşturulma tarihine göre sıralar', async () => {
+  const review = { id: 'review', createdAt: '2026-12-10T12:00:00Z', isAttemptReview: true };
+  const latest = { id: 'latest', createdAt: '2026-12-10T15:30:00+03:00' };
+  const earlier = { id: 'earlier', createdAt: '2026-12-10T08:00:00Z' };
+  const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, [review, latest, earlier]));
+  vi.stubGlobal('fetch', fetchMock);
+
+  try {
+    const { api } = await import('./client');
+
+    await expect(api.getAdminOrders('admin-token')).resolves.toEqual([latest, review, earlier]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

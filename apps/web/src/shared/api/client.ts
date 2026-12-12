@@ -458,8 +458,9 @@ export const api = {
       body: JSON.stringify({ isBestseller }),
     }, token);
   },
-  getAdminOrders(token: string) {
-    return request<Array<Order & { customer: string; email: string }>>('/admin/orders', {}, token);
+  async getAdminOrders(token: string) {
+    const orders = await request<Array<Order & { customer: string; email: string }>>('/admin/orders', {}, token);
+    return orders.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   },
   // Tek sipariş detayı: tam TC kimlik numarası yalnızca bu uçtan gelir;
   // liste yanıtlarında minimizasyon gereği yalnızca son 4 hane vardır.
