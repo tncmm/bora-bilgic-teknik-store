@@ -14,6 +14,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../../app/providers/SessionProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { api, ApiError, type AdminBrand } from '../../shared/api/client';
+import { AdminIcon } from '../../shared/components/AdminIcon';
 import { RichTextEditor } from '../../shared/components/RichTextEditor';
 import { normalizeRichTextHtml } from '../../shared/lib/richText';
 
@@ -353,21 +354,23 @@ export function AdminProductFormPage() {
     return (
       <div className="admin-page">
         <EmptyState description="Bu ürün artık mevcut değil veya başka bir hesaptan kaldırılmış olabilir." title="Ürün bulunamadı" />
-        <Link to="/admin/urunler">
-          <Button variant="secondary">Ürün Listesine Dön</Button>
-        </Link>
+        <Link className="ui-button ui-button--secondary" to="/admin/urunler">Ürün listesine dön</Link>
       </div>
     );
   }
 
   return (
-    <div className="admin-page">
-      <div className="admin-headline">
+    <div className="admin-page admin-product-editor">
+      <header className="admin-headline">
         <div>
-          <h1>{isEdit ? 'Ürünü Düzenle' : 'Yeni Ürün'}</h1>
-          <p>{isEdit ? `${product?.name ?? ''} ürününün bilgilerini güncelleyin.` : 'Kataloga yeni ürün ekleyin.'}</p>
+          <Link className="admin-text-link admin-editor-back" to="/admin/urunler"><AdminIcon name="back" /> Ürünler</Link>
+          <h1>{isEdit ? 'Ürünü düzenle' : 'Yeni ürün'}</h1>
+          {product ? <p>{product.name}</p> : null}
         </div>
-      </div>
+        <Button disabled={submitting} form="admin-product-form" type="submit">
+          {submitting ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri kaydet' : 'Ürünü oluştur'}
+        </Button>
+      </header>
 
       {formError ? (
         <div className="admin-alert-error" role="alert">
@@ -375,9 +378,9 @@ export function AdminProductFormPage() {
         </div>
       ) : null}
 
-      <form className="admin-editor" onSubmit={handleSubmit}>
+      <form className="admin-editor" id="admin-product-form" onSubmit={handleSubmit}>
         <div className="admin-editor__stack">
-          <div className="admin-card">
+          <div className="admin-card" id="urun-bilgileri">
             <div className="admin-card__head">
               <h2>Temel Bilgiler</h2>
             </div>
@@ -464,7 +467,7 @@ export function AdminProductFormPage() {
             </div>
           </div>
 
-          <div className="admin-card">
+          <div className="admin-card" id="urun-aciklamalari">
             <div className="admin-card__head">
               <h2>Açıklamalar</h2>
             </div>
@@ -494,7 +497,7 @@ export function AdminProductFormPage() {
             </div>
           </div>
 
-          <div className="admin-card">
+          <div className="admin-card" id="urun-medya">
             <div className="admin-card__head">
               <h2>Medya</h2>
               <p>
@@ -587,7 +590,7 @@ export function AdminProductFormPage() {
             </div>
           </div>
 
-          <div className="admin-card">
+          <div className="admin-card" id="urun-ozellikleri">
             <div className="admin-card__head">
               <h2>Teknik Özellikler</h2>
               <p>Satır satır "özellik / değer" çiftleri ekleyin (örneğin: Sensör / 1 inch CMOS).</p>
@@ -620,6 +623,12 @@ export function AdminProductFormPage() {
         </div>
 
         <aside className="admin-editor__aside">
+          <nav aria-label="Form bölümleri" className="admin-card admin-editor-nav">
+            <a href="#urun-bilgileri">Temel bilgiler <AdminIcon name="chevron" /></a>
+            <a href="#urun-aciklamalari">Açıklamalar <AdminIcon name="chevron" /></a>
+            <a href="#urun-medya">Medya <AdminIcon name="chevron" /></a>
+            <a href="#urun-ozellikleri">Teknik özellikler <AdminIcon name="chevron" /></a>
+          </nav>
           <div className="admin-card">
             <div className="admin-card__head">
               <h2>Yayın</h2>
@@ -643,14 +652,10 @@ export function AdminProductFormPage() {
           </div>
 
           <div className="admin-card admin-save-card">
-            <Button disabled={submitting} style={{ width: '100%' }} type="submit">
-              {submitting ? 'Kaydediliyor...' : isEdit ? 'Değişiklikleri Kaydet' : 'Ürünü Oluştur'}
+            <Button disabled={submitting} type="submit">
+              {submitting ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri kaydet' : 'Ürünü oluştur'}
             </Button>
-            <Link to="/admin/urunler" style={{ width: '100%' }}>
-              <Button style={{ width: '100%' }} variant="secondary">
-                Vazgeç
-              </Button>
-            </Link>
+            <Link className="ui-button ui-button--secondary" to="/admin/urunler">Vazgeç</Link>
           </div>
         </aside>
       </form>

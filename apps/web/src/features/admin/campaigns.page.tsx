@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { useSession } from '../../app/providers/SessionProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { api } from '../../shared/api/client';
+import { AdminIcon } from '../../shared/components/AdminIcon';
+import { AdminDialog } from './admin-ui';
 
 interface CampaignDraft {
   title: string;
@@ -23,6 +25,8 @@ export function AdminCampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<CampaignDraft>(emptyDraft);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
@@ -57,6 +61,8 @@ export function AdminCampaignsPage() {
     } catch (error) {
       setLoadError((error as Error).message);
       showToast({ tone: 'error', title: 'Kampanyalar yüklenemedi', description: (error as Error).message });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -65,8 +71,15 @@ export function AdminCampaignsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
+  function closeEditor() {
+    setEditorOpen(false);
+    setEditingId(null);
+    setDraft(emptyDraft);
+  }
+
   function startEdit(campaign: Campaign) {
     setEditingId(campaign.id);
+    setEditorOpen(true);
     setDraft({
       title: campaign.title,
       badge: campaign.badge ?? '',
@@ -79,7 +92,7 @@ export function AdminCampaignsPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token || busy || !draft.title.trim()) return;
+    if (!token || busy || imageUploading || !draft.title.trim()) return;
 
     setBusy(true);
     try {
@@ -98,8 +111,7 @@ export function AdminCampaignsPage() {
         await api.createAdminCampaign(token, payload);
       }
 
-      setDraft(emptyDraft);
-      setEditingId(null);
+      closeEditor();
       await loadCampaigns();
       showToast({ tone: 'success', title: editingId ? 'Kampanya güncellendi' : 'Kampanya eklendi' });
     } catch (error) {
@@ -111,73 +123,43 @@ export function AdminCampaignsPage() {
 
   async function toggleActive(campaign: Campaign) {
     if (!token) return;
-    await api.updateAdminCampaign(token, campaign.id, { isActive: !campaign.isActive }).catch(() => undefined);
-    await loadCampaigns();
+    try {
+      await api.updateAdminCampaign(token, campaign.id, { isActive: !campaign.isActive });
+      await loadCampaigns();
+    } catch (error) {
+      showToast({ tone: 'error', title: 'Yayın durumu güncellenemedi', description: (error as Error).message });
+    }
   }
 
   async function handleDelete(campaign: Campaign) {
     if (!token) return;
     if (!window.confirm(`"${campaign.title}" kampanyasını silmek istediğinize emin misiniz?`)) return;
-    await api.deleteAdminCampaign(token, campaign.id).catch(() => undefined);
-    await loadCampaigns();
-    showToast({ tone: 'info', title: 'Kampanya silindi' });
+    try {
+      await api.deleteAdminCampaign(token, campaign.id);
+      await loadCampaigns();
+      showToast({ tone: 'success', title: 'Kampanya silindi' });
+    } catch (error) {
+      showToast({ tone: 'error', title: 'Kampanya silinemedi', description: (error as Error).message });
+    }
   }
 
   return (
     <div className="admin-page">
-      <div className="admin-headline">
+      <header className="admin-headline">
         <div>
           <h1>Kampanyalar</h1>
-          <p>Ana sayfadaki kampanya slider'ı buradan beslenir. Aktif olanlar vitrine çıkar.</p>
+          <p>Mağaza vitrininin kampanyalarını ve yayın durumunu yönetin.</p>
         </div>
-      </div>
+        <Button onClick={() => setEditorOpen(true)} type="button"><AdminIcon name="plus" /> Yeni kampanya</Button>
+      </header>
 
-      <div className="admin-card">
-        <div className="admin-card__head">
-          <h2>{editingId ? 'Kampanyayı Düzenle' : 'Yeni Kampanya'}</h2>
-        </div>
-        <form className="admin-form-grid" onSubmit={handleSubmit}>
-          <InputField label="Başlık" onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))} value={draft.title} />
-          <InputField label="Rozet (örn: %20'ye varan)" onChange={(e) => setDraft((v) => ({ ...v, badge: e.target.value }))} value={draft.badge} />
-          <InputField label="Link (opsiyonel, /kategori/...)" onChange={(e) => setDraft((v) => ({ ...v, linkUrl: e.target.value }))} value={draft.linkUrl} />
-          <div className="full">
-            <InputField label="Arka plan görseli URL (opsiyonel)" onChange={(e) => setDraft((v) => ({ ...v, imageUrl: e.target.value }))} value={draft.imageUrl} />
-            <label className="media-tile__upload" style={{ marginTop: '0.5rem', display: 'inline-block' }}>
-              {imageUploading ? 'Yükleniyor...' : 'Görsel Yükle (R2)'}
-              <input
-                accept={PRODUCT_MEDIA_IMAGE_MIME_TYPES.join(',')}
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  void handleImageUpload(file);
-                  event.currentTarget.value = '';
-                }}
-                type="file"
-              />
-            </label>
-            {draft.imageUrl ? <img alt="Önizleme" src={draft.imageUrl} style={{ display: 'block', marginTop: '0.5rem', maxHeight: 90, borderRadius: 8 }} /> : null}
-          </div>
-          <InputField label="Sıra" onChange={(e) => setDraft((v) => ({ ...v, sortOrder: e.target.value }))} type="number" value={draft.sortOrder} />
-          <div className="full">
-            <TextareaField label="Açıklama (opsiyonel)" onChange={(e) => setDraft((v) => ({ ...v, description: e.target.value }))} value={draft.description} />
-          </div>
-          <div className="full auth-actions">
-            <Button disabled={busy} type="submit">{editingId ? 'Güncelle' : 'Ekle'}</Button>
-            {editingId ? (
-              <Button onClick={() => { setEditingId(null); setDraft(emptyDraft); }} type="button" variant="ghost">
-                Vazgeç
-              </Button>
-            ) : null}
-          </div>
-        </form>
-      </div>
-
-      <div className="admin-card">
+      <div className="admin-card admin-card--flush">
         <div className="admin-card__head">
           <h2>Kampanya Listesi</h2>
         </div>
-        {loadError ? (
+        {loading ? (
+          <p className="admin-loading" role="status">Kampanyalar yükleniyor…</p>
+        ) : loadError ? (
           <>
             <EmptyState description={loadError} title="Veriler yüklenemedi" />
             <div style={{ paddingBottom: '1.5rem', textAlign: 'center' }}>
@@ -187,7 +169,7 @@ export function AdminCampaignsPage() {
         ) : campaigns.length === 0 ? (
           <EmptyState description="Henüz kampanya eklenmemiş." title="Kampanya yok" />
         ) : (
-          <div className="admin-table admin-table--flat">
+          <div aria-label="Kampanyalar tablosu" className="admin-table admin-table--flat" role="region" tabIndex={0}>
             <table>
               <thead>
                 <tr>
@@ -201,12 +183,15 @@ export function AdminCampaignsPage() {
                 {campaigns.map((campaign) => (
                   <tr key={campaign.id}>
                     <td>
-                      <strong>{campaign.title}</strong>
+                      <div className="admin-content-identity">
+                        {campaign.imageUrl ? <img alt="" className="admin-content-preview" loading="lazy" src={campaign.imageUrl} /> : null}
+                        <strong>{campaign.title}</strong>
+                      </div>
                       {campaign.description ? <div className="text-muted">{campaign.description}</div> : null}
                     </td>
                     <td>{campaign.badge ?? '—'}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <button className="admin-switch-wrap" onClick={() => void toggleActive(campaign)} type="button" aria-pressed={campaign.isActive}>
+                      <button className="admin-switch-wrap" onClick={() => void toggleActive(campaign)} type="button" aria-label={`${campaign.title} yayın durumu`} aria-pressed={campaign.isActive}>
                         <span className={campaign.isActive ? 'order-badge order-badge--payment-paid' : 'order-badge'}>{campaign.isActive ? 'Aktif' : 'Pasif'}</span>
                       </button>
                     </td>
@@ -223,6 +208,45 @@ export function AdminCampaignsPage() {
           </div>
         )}
       </div>
+      {editorOpen ? (
+        <AdminDialog busy={busy || imageUploading} labelledBy="admin-campaign-title" onDismiss={closeEditor}>
+          <div className="admin-card__head">
+            <h2 id="admin-campaign-title">{editingId ? 'Kampanyayı düzenle' : 'Yeni kampanya'}</h2>
+          </div>
+          <form className="admin-form-grid" onSubmit={handleSubmit}>
+            <InputField label="Başlık" required onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))} value={draft.title} />
+            <InputField label="Rozet (örn: %20'ye varan)" onChange={(e) => setDraft((v) => ({ ...v, badge: e.target.value }))} value={draft.badge} />
+            <InputField label="Link (opsiyonel, /kategori/...)" onChange={(e) => setDraft((v) => ({ ...v, linkUrl: e.target.value }))} value={draft.linkUrl} />
+            <div className="full">
+              <InputField label="Arka plan görseli URL (opsiyonel)" onChange={(e) => setDraft((v) => ({ ...v, imageUrl: e.target.value }))} value={draft.imageUrl} />
+              <label className="media-tile__upload admin-media-picker">
+                {imageUploading ? 'Yükleniyor...' : 'Görsel yükle'}
+                <input
+                  accept={PRODUCT_MEDIA_IMAGE_MIME_TYPES.join(',')}
+                  className="visually-hidden"
+                  disabled={imageUploading || busy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    void handleImageUpload(file);
+                    event.currentTarget.value = '';
+                  }}
+                  type="file"
+                />
+              </label>
+              {draft.imageUrl ? <img alt="Önizleme" src={draft.imageUrl} className="admin-media-preview" /> : null}
+            </div>
+            <InputField label="Sıra" onChange={(e) => setDraft((v) => ({ ...v, sortOrder: e.target.value }))} type="number" value={draft.sortOrder} />
+            <div className="full">
+              <TextareaField label="Açıklama (opsiyonel)" onChange={(e) => setDraft((v) => ({ ...v, description: e.target.value }))} value={draft.description} />
+            </div>
+            <div className="full admin-modal-actions">
+              <Button disabled={busy || imageUploading} onClick={closeEditor} type="button" variant="secondary">Vazgeç</Button>
+              <Button disabled={busy || imageUploading} type="submit">{busy ? 'Kaydediliyor…' : 'Kaydet'}</Button>
+            </div>
+          </form>
+        </AdminDialog>
+      ) : null}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { useToast } from '../../app/providers/ToastProvider';
 import { api } from '../../shared/api/client';
 import { formatDate } from '../../shared/lib/format';
 import { translateTicketStatus } from '../../shared/lib/i18n';
+import { AdminDialog } from './admin-ui';
 
 const STATUS_FILTERS = [
   { value: 'all', label: 'Tümü' },
@@ -27,6 +28,7 @@ export function AdminSupportPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [quoteOnly, setQuoteOnly] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [reply, setReply] = useState('');
@@ -42,6 +44,8 @@ export function AdminSupportPage() {
       } catch (error) {
         setLoadError((error as Error).message);
         showToast({ tone: 'error', title: 'Destek talepleri yüklenemedi', description: (error as Error).message });
+      } finally {
+        setLoading(false);
       }
     },
     [token, showToast, quoteOnly],
@@ -93,9 +97,9 @@ export function AdminSupportPage() {
       <div className="admin-headline">
         <div>
           <h1>Destek Talepleri</h1>
-          <p>Müşteri taleplerini görüntüleyin, yanıtlayın ve durumlarını yönetin. Yazılan yanıt müşteriye e-posta iletilir.</p>
+          <p>Destek ve teklif taleplerini inceleyin, müşterilere yanıt verin.</p>
         </div>
-        <div className="admin-table__actions">
+        <div className="admin-toolbar__filters">
           <select aria-label="Talep türü" className="ui-select" onChange={(event) => setQuoteOnly(event.target.value === 'teklif')} value={quoteOnly ? 'teklif' : 'all'}>
             <option value="all">Tüm talepler</option>
             <option value="teklif">Teklif Talepleri</option>
@@ -108,7 +112,9 @@ export function AdminSupportPage() {
         </div>
       </div>
 
-      {loadError ? (
+      {loading ? (
+        <p className="admin-loading" role="status">Destek talepleri yükleniyor…</p>
+      ) : loadError ? (
         <div className="admin-card">
           <EmptyState description={loadError} title="Veriler yüklenemedi" />
           <div style={{ paddingBottom: '1.5rem', textAlign: 'center' }}>
@@ -139,10 +145,10 @@ export function AdminSupportPage() {
                   <strong style={{ fontSize: '0.95rem' }}>{ticket.subject}</strong>
                 </div>
               </div>
-              <div className="admin-order-card__sections">
+              <div className="admin-support-card__body">
                 <section className="admin-order-card__section admin-order-card__section--actions">
                   <span>Mesaj</span>
-                  <p style={{ fontSize: '0.85rem', lineHeight: 1.5, margin: 0, maxHeight: 64, overflow: 'hidden', textOverflow: 'ellipsis' }}>{ticket.message || 'Not eklenmedi.'}</p>
+                  <p className="admin-support-card__message">{ticket.message || 'Not eklenmedi.'}</p>
                   {ticket.category === 'teklif' && ticket.adminReply ? (
                     <small>{ticket.replyEmailSentAt ? 'Teklif e-postalandı' : 'Teklif e-postası bekliyor'}</small>
                   ) : null}
@@ -178,60 +184,58 @@ export function AdminSupportPage() {
       )}
 
       {selected ? (
-        <div className="admin-modal-backdrop" role="presentation">
-          <div aria-modal="true" className="admin-modal" role="dialog">
-            <div className="admin-card__head">
-              <h2>
-                {selected.ticketNumber} — {selected.subject}
-              </h2>
-              <p>
-                {selected.name} · {selected.email}
-                {selected.orderNumber ? ` · Sipariş: ${selected.orderNumber}` : ''}
-              </p>
-              {selected.quoteDetails ? <p>{selected.quoteDetails.name} · {selected.quoteDetails.sku} · {selected.quoteDetails.quantity} adet</p> : null}
-            </div>
-
-            <div className="support-ticket-body">
-              <h3>Müşteri Mesajı</h3>
-              <p style={{ whiteSpace: 'pre-wrap' }}>{selected.message || 'Not eklenmedi.'}</p>
-            </div>
-
-            <div className="admin-form-grid">
-              <label className="admin-field">
-                <span>Durum</span>
-                <select className="ui-select" onChange={(event) => setNextStatus(event.target.value)} value={nextStatus}>
-                  <option value="OPEN">Açık</option>
-                  <option value="IN_PROGRESS">İşleniyor</option>
-                  <option value="CLOSED">Kapandı</option>
-                </select>
-              </label>
-              <label className="admin-field">
-                <span>{selected.category === 'teklif' ? 'Teklif yanıtı (müşteriye e-posta iletilir)' : 'Yanıt (müşteriye e-posta iletilir)'}</span>
-                <textarea
-                  className="ui-textarea"
-                  onChange={(event) => setReply(event.target.value)}
-                  placeholder={selected.category === 'teklif' ? 'Tutarı, KDV bilgisini ve teslim koşullarını yazın.' : 'Müşteriye iletilecek yanıtı yazın.'}
-                  maxLength={2000}
-                  rows={4}
-                  value={reply}
-                />
-                {selected.adminReply ? <small>Önceki yanıt: {selected.adminReply}</small> : null}
-              </label>
-            </div>
-
-            <div className="admin-modal-actions">
-              {selected.category === 'teklif' && selected.adminReply && !selected.replyEmailSentAt ? (
-                <button className="admin-table-action" disabled={busy} onClick={() => void handleSave(true)} type="button">Kayıtlı Yanıtı Yeniden Gönder</button>
-              ) : null}
-              <button className="admin-table-action" disabled={busy} onClick={() => setSelected(null)} type="button">
-                Vazgeç
-              </button>
-              <button className="admin-table-action admin-table-action--danger" disabled={busy} onClick={() => void handleSave()} type="button">
-                {busy ? 'Kaydediliyor...' : 'Kaydet'}
-              </button>
-            </div>
+        <AdminDialog busy={busy} labelledBy="admin-support-title" onDismiss={() => setSelected(null)}>
+          <div className="admin-card__head">
+            <h2 id="admin-support-title">
+              {selected.ticketNumber} — {selected.subject}
+            </h2>
+            <p>
+              {selected.name} · {selected.email}
+              {selected.orderNumber ? ` · Sipariş: ${selected.orderNumber}` : ''}
+            </p>
+            {selected.quoteDetails ? <p>{selected.quoteDetails.name} · {selected.quoteDetails.sku} · {selected.quoteDetails.quantity} adet</p> : null}
           </div>
-        </div>
+
+          <div className="support-ticket-body">
+            <h3>Müşteri Mesajı</h3>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{selected.message || 'Not eklenmedi.'}</p>
+          </div>
+
+          <div className="admin-form-grid">
+            <label className="admin-field">
+              <span>Durum</span>
+              <select className="ui-select" onChange={(event) => setNextStatus(event.target.value)} value={nextStatus}>
+                <option value="OPEN">Açık</option>
+                <option value="IN_PROGRESS">İşleniyor</option>
+                <option value="CLOSED">Kapandı</option>
+              </select>
+            </label>
+            <label className="admin-field full">
+              <span>{selected.category === 'teklif' ? 'Teklif yanıtı (müşteriye e-posta iletilir)' : 'Yanıt (müşteriye e-posta iletilir)'}</span>
+              <textarea
+                className="ui-textarea"
+                onChange={(event) => setReply(event.target.value)}
+                placeholder={selected.category === 'teklif' ? 'Tutarı, KDV bilgisini ve teslim koşullarını yazın.' : 'Müşteriye iletilecek yanıtı yazın.'}
+                maxLength={2000}
+                rows={4}
+                value={reply}
+              />
+              {selected.adminReply ? <small>Önceki yanıt: {selected.adminReply}</small> : null}
+            </label>
+          </div>
+
+          <div className="admin-modal-actions">
+            {selected.category === 'teklif' && selected.adminReply && !selected.replyEmailSentAt ? (
+              <button className="admin-table-action" disabled={busy} onClick={() => void handleSave(true)} type="button">Kayıtlı Yanıtı Yeniden Gönder</button>
+            ) : null}
+            <button className="admin-table-action" disabled={busy} onClick={() => setSelected(null)} type="button">
+              Vazgeç
+            </button>
+            <button className="ui-button ui-button--primary" disabled={busy} onClick={() => void handleSave()} type="button">
+              {busy ? 'Kaydediliyor...' : 'Kaydet'}
+            </button>
+          </div>
+        </AdminDialog>
       ) : null}
     </div>
   );

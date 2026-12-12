@@ -113,10 +113,11 @@ function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
 
 function ScrollToTop() {
   const { pathname, search } = useLocation();
+  const scrollSearch = pathname.startsWith('/admin/') ? '' : search;
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [pathname, search]);
+  }, [pathname, scrollSearch]);
 
   return null;
 }

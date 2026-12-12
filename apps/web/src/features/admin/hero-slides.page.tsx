@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import { useSession } from '../../app/providers/SessionProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { api } from '../../shared/api/client';
+import { AdminIcon } from '../../shared/components/AdminIcon';
+import { AdminDialog } from './admin-ui';
 
 interface SlideDraft {
   title: string;
@@ -33,6 +35,8 @@ export function AdminHeroSlidesPage() {
   const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<SlideDraft>(emptyDraft);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
@@ -67,6 +71,8 @@ export function AdminHeroSlidesPage() {
     } catch (error) {
       setLoadError((error as Error).message);
       showToast({ tone: 'error', title: 'Slaytlar yüklenemedi', description: (error as Error).message });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -75,8 +81,15 @@ export function AdminHeroSlidesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
+  function closeEditor() {
+    setEditorOpen(false);
+    setEditingId(null);
+    setDraft(emptyDraft);
+  }
+
   function startEdit(slide: HeroSlide) {
     setEditingId(slide.id);
+    setEditorOpen(true);
     setDraft({
       title: slide.title,
       subtitle: slide.subtitle ?? '',
@@ -90,7 +103,7 @@ export function AdminHeroSlidesPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token || busy || !draft.title.trim() || !draft.imageUrl.trim()) return;
+    if (!token || busy || imageUploading || !draft.title.trim() || !draft.imageUrl.trim()) return;
 
     setBusy(true);
     try {
@@ -110,8 +123,7 @@ export function AdminHeroSlidesPage() {
         await api.createAdminHeroSlide(token, payload);
       }
 
-      setDraft(emptyDraft);
-      setEditingId(null);
+      closeEditor();
       await loadSlides();
       showToast({ tone: 'success', title: editingId ? 'Slayt güncellendi' : 'Slayt eklendi' });
     } catch (error) {
@@ -123,75 +135,43 @@ export function AdminHeroSlidesPage() {
 
   async function toggleActive(slide: HeroSlide) {
     if (!token) return;
-    await api.updateAdminHeroSlide(token, slide.id, { isActive: !slide.isActive }).catch(() => undefined);
-    await loadSlides();
+    try {
+      await api.updateAdminHeroSlide(token, slide.id, { isActive: !slide.isActive });
+      await loadSlides();
+    } catch (error) {
+      showToast({ tone: 'error', title: 'Yayın durumu güncellenemedi', description: (error as Error).message });
+    }
   }
 
   async function handleDelete(slide: HeroSlide) {
     if (!token) return;
     if (!window.confirm(`"${slide.title}" slaytını silmek istediğinize emin misiniz?`)) return;
-    await api.deleteAdminHeroSlide(token, slide.id).catch(() => undefined);
-    await loadSlides();
-    showToast({ tone: 'info', title: 'Slayt silindi' });
+    try {
+      await api.deleteAdminHeroSlide(token, slide.id);
+      await loadSlides();
+      showToast({ tone: 'success', title: 'Slayt silindi' });
+    } catch (error) {
+      showToast({ tone: 'error', title: 'Slayt silinemedi', description: (error as Error).message });
+    }
   }
 
   return (
     <div className="admin-page">
-      <div className="admin-headline">
+      <header className="admin-headline">
         <div>
-          <h1>Ana Görsel Yönetimi</h1>
-          <p>Ana sayfadaki hero slider buradan yönetilir. Aktif slaytlar vitrine çıkar.</p>
+          <h1>Ana görseller</h1>
+          <p>Ana sayfanın üst bölümündeki görselleri ve mağazada gösterim sıralarını yönetin.</p>
         </div>
-      </div>
+        <Button onClick={() => setEditorOpen(true)} type="button"><AdminIcon name="plus" /> Yeni slayt</Button>
+      </header>
 
-      <div className="admin-card">
-        <div className="admin-card__head">
-          <h2>{editingId ? 'Slaytı Düzenle' : 'Yeni Slayt'}</h2>
-        </div>
-        <form className="admin-form-grid" onSubmit={handleSubmit}>
-          <InputField label="Başlık *" onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))} value={draft.title} />
-          <InputField label="Alt başlık" onChange={(e) => setDraft((v) => ({ ...v, subtitle: e.target.value }))} value={draft.subtitle} />
-          <InputField label="CTA metni" onChange={(e) => setDraft((v) => ({ ...v, ctaText: e.target.value }))} value={draft.ctaText} />
-          <InputField label="CTA link (/katalog, /kategori/drone...)" onChange={(e) => setDraft((v) => ({ ...v, ctaLink: e.target.value }))} value={draft.ctaLink} />
-          <div className="full">
-            <InputField label="Görsel URL *" onChange={(e) => setDraft((v) => ({ ...v, imageUrl: e.target.value }))} value={draft.imageUrl} />
-            <label className="media-tile__upload" style={{ marginTop: '0.5rem', display: 'inline-block' }}>
-              {imageUploading ? 'Yükleniyor...' : 'Görsel Yükle (R2)'}
-              <input
-                accept={PRODUCT_MEDIA_IMAGE_MIME_TYPES.join(',')}
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  void handleImageUpload(file);
-                  event.currentTarget.value = '';
-                }}
-                type="file"
-              />
-            </label>
-            {draft.imageUrl ? <img alt="Önizleme" src={draft.imageUrl} style={{ display: 'block', marginTop: '0.5rem', maxHeight: 90, borderRadius: 8 }} /> : null}
-          </div>
-          <InputField label="Sıra" onChange={(e) => setDraft((v) => ({ ...v, sortOrder: e.target.value }))} type="number" value={draft.sortOrder} />
-          <label className="dji-check-row full" style={{ padding: '0.5rem 0' }}>
-            <input checked={draft.isActive} onChange={(e) => setDraft((v) => ({ ...v, isActive: e.target.checked }))} type="checkbox" />
-            <span>Aktif</span>
-          </label>
-          <div className="full auth-actions">
-            <Button disabled={busy} type="submit">{editingId ? 'Güncelle' : 'Ekle'}</Button>
-            {editingId ? (
-              <Button onClick={() => { setEditingId(null); setDraft(emptyDraft); }} type="button" variant="ghost">
-                Vazgeç
-              </Button>
-            ) : null}
-          </div>
-        </form>
-      </div>
-
-      <div className="admin-card">
+      <div className="admin-card admin-card--flush">
         <div className="admin-card__head">
           <h2>Slayt Listesi</h2>
         </div>
-        {loadError ? (
+        {loading ? (
+          <p className="admin-loading" role="status">Ana görseller yükleniyor…</p>
+        ) : loadError ? (
           <>
             <EmptyState description={loadError} title="Veriler yüklenemedi" />
             <div style={{ paddingBottom: '1.5rem', textAlign: 'center' }}>
@@ -201,7 +181,7 @@ export function AdminHeroSlidesPage() {
         ) : slides.length === 0 ? (
           <EmptyState description="Henüz slayt eklenmemiş." title="Slayt yok" />
         ) : (
-          <div className="admin-table admin-table--flat">
+          <div aria-label="Ana görseller tablosu" className="admin-table admin-table--flat" role="region" tabIndex={0}>
             <table>
               <thead>
                 <tr>
@@ -216,13 +196,16 @@ export function AdminHeroSlidesPage() {
                 {slides.map((slide) => (
                   <tr key={slide.id}>
                     <td>
-                      <strong>{slide.title}</strong>
+                      <div className="admin-content-identity">
+                        {slide.imageUrl ? <img alt="" className="admin-content-preview" loading="lazy" src={slide.imageUrl} /> : null}
+                        <strong>{slide.title}</strong>
+                      </div>
                       {slide.ctaText ? <div className="text-muted">CTA: {slide.ctaText} → {slide.ctaLink}</div> : null}
                     </td>
                     <td>{slide.subtitle ?? '—'}</td>
                     <td>{slide.sortOrder}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <button className="admin-switch-wrap" onClick={() => void toggleActive(slide)} type="button" aria-pressed={slide.isActive}>
+                      <button className="admin-switch-wrap" onClick={() => void toggleActive(slide)} type="button" aria-label={`${slide.title} yayın durumu`} aria-pressed={slide.isActive}>
                         <span className={slide.isActive ? 'order-badge order-badge--payment-paid' : 'order-badge'}>{slide.isActive ? 'Aktif' : 'Pasif'}</span>
                       </button>
                     </td>
@@ -239,6 +222,47 @@ export function AdminHeroSlidesPage() {
           </div>
         )}
       </div>
+      {editorOpen ? (
+        <AdminDialog busy={busy || imageUploading} labelledBy="admin-slide-title" onDismiss={closeEditor}>
+          <div className="admin-card__head">
+            <h2 id="admin-slide-title">{editingId ? 'Slaytı düzenle' : 'Yeni slayt'}</h2>
+          </div>
+          <form className="admin-form-grid" onSubmit={handleSubmit}>
+            <InputField label="Başlık" required onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))} value={draft.title} />
+            <InputField label="Alt başlık" onChange={(e) => setDraft((v) => ({ ...v, subtitle: e.target.value }))} value={draft.subtitle} />
+            <InputField label="Buton metni" onChange={(e) => setDraft((v) => ({ ...v, ctaText: e.target.value }))} value={draft.ctaText} />
+            <InputField label="Buton bağlantısı" placeholder="/katalog" onChange={(e) => setDraft((v) => ({ ...v, ctaLink: e.target.value }))} value={draft.ctaLink} />
+            <div className="full">
+              <InputField label="Görsel adresi" required onChange={(e) => setDraft((v) => ({ ...v, imageUrl: e.target.value }))} value={draft.imageUrl} />
+              <label className="media-tile__upload admin-media-picker">
+                {imageUploading ? 'Yükleniyor...' : 'Görsel yükle'}
+                <input
+                  accept={PRODUCT_MEDIA_IMAGE_MIME_TYPES.join(',')}
+                  className="visually-hidden"
+                  disabled={imageUploading || busy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    void handleImageUpload(file);
+                    event.currentTarget.value = '';
+                  }}
+                  type="file"
+                />
+              </label>
+              {draft.imageUrl ? <img alt="Önizleme" src={draft.imageUrl} className="admin-media-preview" /> : null}
+            </div>
+            <InputField label="Sıra" onChange={(e) => setDraft((v) => ({ ...v, sortOrder: e.target.value }))} type="number" value={draft.sortOrder} />
+            <label className="dji-check-row full" style={{ padding: '0.5rem 0' }}>
+              <input checked={draft.isActive} onChange={(e) => setDraft((v) => ({ ...v, isActive: e.target.checked }))} type="checkbox" />
+              <span>Aktif</span>
+            </label>
+            <div className="full admin-modal-actions">
+              <Button disabled={busy || imageUploading} onClick={closeEditor} type="button" variant="secondary">Vazgeç</Button>
+              <Button disabled={busy || imageUploading} type="submit">{busy ? 'Kaydediliyor…' : 'Kaydet'}</Button>
+            </div>
+          </form>
+        </AdminDialog>
+      ) : null}
     </div>
   );
 }

@@ -1427,14 +1427,12 @@ button.dji-header__icon {
 .profile-card,
 .checkout-panel,
 .order-panel,
-.admin-panel,
 .admin-table {
   padding: 1.6rem;
 }
 
 .auth-card h1,
 .profile-card h2,
-.admin-headline h1,
 .cart-page__headline h1 {
   color: #fff;
 }
@@ -1443,52 +1441,12 @@ button.dji-header__icon {
 .text-muted,
 .footer-caption,
 .profile-card p,
-.admin-headline p,
 .cart-page__headline p,
 .section-header p,
 .order-history-row span,
 .favorite-card__body p,
 .favorite-preview-card p {
   color: var(--text-soft);
-}
-
-.admin-layout {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 1rem;
-}
-
-.admin-sidebar {
-  position: sticky;
-  top: 100px;
-  align-self: start;
-  margin-left: 20px;
-  padding: 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: rgba(9, 14, 20, 0.92);
-}
-
-.admin-sidebar__nav {
-  display: grid;
-  gap: 0.8rem;
-  margin: 2rem 0;
-}
-
-.admin-sidebar__nav a {
-  padding: 0.9rem 1rem;
-  border-radius: 12px;
-  color: var(--text);
-}
-
-.admin-sidebar__nav a.active {
-  background: rgba(255, 106, 26, 0.14);
-  color: #fff;
-}
-
-.admin-content {
-  padding: 120px 20px 40px 0;
 }
 
 .admin-media-guide,
@@ -1558,16 +1516,6 @@ button.dji-header__icon {
   align-items: center;
   gap: 0.75rem;
   padding: 0.9rem;
-}
-
-.admin-headline {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-.admin-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .profile-layout {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1921,15 +1869,6 @@ button.dji-header__icon {
     grid-template-columns: 1fr;
   }
 
-  .admin-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-sidebar,
-  .admin-content {
-    min-width: 0;
-  }
-
   .order-hero-facts,
   .order-kpi-grid,
   .order-progress,
@@ -1975,15 +1914,6 @@ button.dji-header__icon {
   .dji-detail__thumbs {
     flex-direction: row;
     overflow: auto;
-  }
-
-  .admin-sidebar {
-    position: static;
-    margin: 0 20px;
-  }
-
-  .admin-content {
-    padding: 20px;
   }
 }
 
@@ -2074,7 +2004,6 @@ button.dji-header__icon {
     grid-template-columns: 1fr;
   }
 
-  .admin-grid,
   .profile-layout,
   .orders-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2195,15 +2124,9 @@ button.dji-header__icon {
     grid-template-columns: 1fr;
   }
 
-  .admin-grid,
   .profile-layout,
   .orders-layout {
     grid-template-columns: 1fr;
-  }
-
-  .admin-headline {
-    flex-direction: column;
-    align-items: flex-start;
   }
 
   .ui-shell {

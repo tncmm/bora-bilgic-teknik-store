@@ -1,12 +1,16 @@
 import { Button, EmptyState, InputField } from '@bora/ui';
 import { PRODUCT_MEDIA_LIMITS, type Order, type Refund } from '@bora/types';
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { useSession } from '../../app/providers/SessionProvider';
 import { useToast } from '../../app/providers/ToastProvider';
 import { api } from '../../shared/api/client';
+import { AdminIcon } from '../../shared/components/AdminIcon';
 import { formatCurrency, formatDate } from '../../shared/lib/format';
 import { translateCargoStatus, translatePaymentStatus } from '../../shared/lib/i18n';
+import { AdminDialog, AdminSearch } from './admin-ui';
+import { normalizeAdminSearch, withAdminFilter } from './search';
 
 type AdminOrder = Order & { customer: string; email: string; isAttemptReview?: boolean };
 
@@ -44,6 +48,7 @@ function readFileAsBase64(file: File) {
 export function AdminOrdersPage() {
   const { token } = useSession();
   const { showToast } = useToast();
+  const [params, setParams] = useSearchParams();
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [detailOrder, setDetailOrder] = useState<AdminOrder | null>(null);
   const [refundOrder, setRefundOrder] = useState<AdminOrder | null>(null);
@@ -56,9 +61,13 @@ export function AdminOrdersPage() {
   const [invoiceUploadingOrderId, setInvoiceUploadingOrderId] = useState<string | null>(null);
   const [shipmentBusyOrderId, setShipmentBusyOrderId] = useState<string | null>(null);
   const [returnCodeBusyId, setReturnCodeBusyId] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const search = params.get('ara') ?? '';
+  const payment = params.get('odeme');
+  const paymentFilter = ['alindi', 'paid', 'partially_refunded', 'refunded'].find((value) => value === payment) ?? '';
+  const workflow = params.get('islem');
+  const workflowFilter = workflow === 'iade' || workflow === 'yeni' ? workflow : '';
   const refundAmountNumber = Number(refundAmount);
   const selectedRefundItems = refundOrder
     ? refundOrder.items
@@ -70,17 +79,17 @@ export function AdminOrdersPage() {
   const pendingRefundRequests = refundOrder?.refunds?.filter((refund) => refund.status === 'pending') ?? [];
   const canRestockRefund = Boolean(refundRequest?.items?.length || selectedRefundItems.length || (refundOrder && effectiveRefundAmount === refundOrder.refundableAmount));
   const visibleOrders = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
+    const keyword = normalizeAdminSearch(search);
     return orders.filter((order) => {
-      const matchesSearch =
-        !keyword ||
-        order.orderNumber.toLowerCase().includes(keyword) ||
-        order.customer.toLowerCase().includes(keyword) ||
-        order.email.toLowerCase().includes(keyword);
-      const matchesPayment = paymentFilter === 'all' || order.paymentStatus === paymentFilter;
-      return matchesSearch && matchesPayment;
+      const matchesSearch = !keyword || [order.orderNumber, order.customer, order.email].some((value) => normalizeAdminSearch(value).includes(keyword));
+      const paymentReceived = ['paid', 'partially_refunded', 'refunded'].includes(order.paymentStatus);
+      const matchesPayment = !paymentFilter || (paymentFilter === 'alindi' ? paymentReceived && !order.isAttemptReview : order.paymentStatus === paymentFilter);
+      const newOrder = !order.isAttemptReview && order.status === 'pending' && ['paid', 'partially_refunded'].includes(order.paymentStatus);
+      const hasRefundRequest = order.refunds?.some((refund) => refund.status === 'pending');
+      const matchesWorkflow = !workflowFilter || (workflowFilter === 'yeni' ? newOrder : hasRefundRequest);
+      return matchesSearch && matchesPayment && matchesWorkflow;
     });
-  }, [orders, paymentFilter, search]);
+  }, [orders, paymentFilter, search, workflowFilter]);
   const totalSales = visibleOrders.reduce((total, order) => total + order.total, 0);
   const pendingRefundCount = orders.reduce((total, order) => total + (order.refunds?.filter((refund) => refund.status === 'pending').length ?? 0), 0);
   // Modal açıkken kargo oluşturma/sorgulama loadOrders'ı tazeler; detay da
@@ -113,6 +122,8 @@ export function AdminOrdersPage() {
     } catch (error) {
       setLoadError((error as Error).message);
       showToast({ tone: 'error', title: 'Siparişler yüklenemedi', description: (error as Error).message });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -120,6 +131,10 @@ export function AdminOrdersPage() {
     void Promise.resolve().then(() => loadOrders());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  function updateFilter(name: string, value: string) {
+    setParams((current) => withAdminFilter(current, name, value), { replace: true });
+  }
 
   async function handleStatusChange(order: AdminOrder, nextStatus: string) {
     if (!token) return;
@@ -314,62 +329,69 @@ export function AdminOrdersPage() {
       <div className="admin-headline">
         <div>
           <h1>Siparişler</h1>
-          <p>Ödenmiş siparişleri, faturaları, durum değişikliklerini ve iade taleplerini buradan yönetin.</p>
+          <p>Ödemeleri, gönderileri, faturaları ve iadeleri yönetin.</p>
         </div>
       </div>
 
-      <div className="admin-order-summary">
+      <div aria-busy={loading} className="admin-order-summary">
         <div>
           <span>Listelenen sipariş</span>
-          <strong>{visibleOrders.length}</strong>
+          <strong>{loading || loadError ? '—' : visibleOrders.length}</strong>
         </div>
         <div>
           <span>Listelenen ciro</span>
-          <strong>{formatCurrency(totalSales, 'tr')}</strong>
+          <strong>{loading || loadError ? '—' : formatCurrency(totalSales, 'tr')}</strong>
         </div>
         <div>
           <span>Bekleyen iade</span>
-          <strong>{pendingRefundCount}</strong>
+          <strong>{loading || loadError ? '—' : pendingRefundCount}</strong>
         </div>
         <div>
           <span>Fatura bekleyen</span>
-          <strong>{orders.filter((order) => !order.invoicePdfUrl).length}</strong>
+          <strong>{loading || loadError ? '—' : orders.filter((order) => !order.isAttemptReview && !order.invoicePdfUrl).length}</strong>
         </div>
       </div>
 
-      {loadError ? (
-        <div className="admin-card">
+      {loading ? (
+        <p className="admin-loading" role="status">Siparişler yükleniyor…</p>
+      ) : loadError ? (
+        <div className="admin-card admin-list-message" role="alert">
           <EmptyState description={loadError} title="Veriler yüklenemedi" />
-          <div style={{ paddingBottom: '1.5rem', textAlign: 'center' }}>
-            <Button onClick={() => void loadOrders()}>Tekrar Dene</Button>
-          </div>
+          <Button onClick={() => { setLoading(true); void loadOrders(); }} variant="secondary">Tekrar dene</Button>
         </div>
       ) : (
-      <div className="admin-card">
-        <div className="admin-card__head admin-card__head--row">
-          <div>
-            <h2>Sipariş Listesi</h2>
-            <p>Arama ve ödeme durumuna göre hızlı filtreleme.</p>
-          </div>
-          <div className="admin-order-filters">
-            <input
-              className="ui-input"
-              onChange={(event) => setSearch(event.target.value)}
+      <section aria-label="Sipariş listesi" className="admin-order-board">
+        <div className="admin-card admin-toolbar">
+          <div className="admin-toolbar__filters">
+            <AdminSearch
+              aria-label="Sipariş ara"
+              onChange={(event) => updateFilter('ara', event.target.value)}
               placeholder="Sipariş no, müşteri veya e-posta"
               value={search}
             />
-            <select className="ui-select" onChange={(event) => setPaymentFilter(event.target.value)} value={paymentFilter}>
-              <option value="all">Tüm ödemeler</option>
+            <select aria-label="Ödeme durumuna göre filtrele" className="ui-select" onChange={(event) => updateFilter('odeme', event.target.value)} value={paymentFilter}>
+              <option value="">Tüm ödemeler</option>
+              <option value="alindi">Ödemesi alınan siparişler</option>
               <option value="paid">Ödendi</option>
               <option value="partially_refunded">Kısmi iade</option>
               <option value="refunded">İade edildi</option>
             </select>
+            <select aria-label="İşleme göre filtrele" className="ui-select" onChange={(event) => updateFilter('islem', event.target.value)} value={workflowFilter}>
+              <option value="">Tüm işlemler</option>
+              <option value="yeni">Yeni siparişler</option>
+              <option value="iade">İade talebi olanlar</option>
+            </select>
           </div>
+          {search || paymentFilter || workflowFilter ? (
+            <button className="ui-button ui-button--ghost" onClick={() => setParams({}, { replace: true })} type="button">
+              Filtreleri temizle
+            </button>
+          ) : null}
         </div>
         {orders.length === 0 ? (
-          <EmptyState description="Ödenmiş sipariş geldiğinde burada görünecek." title="Henüz sipariş yok" />
+          <div className="admin-card"><EmptyState description="Ödenen siparişler burada görünecek." title="Henüz sipariş yok" /></div>
         ) : visibleOrders.length === 0 ? (
-          <EmptyState description="Arama veya filtreyi değiştirerek tekrar deneyin." title="Sipariş bulunamadı" />
+          <div className="admin-card"><EmptyState description="Aramayı veya filtreleri değiştirin." title="Sipariş bulunamadı" /></div>
         ) : (
           <div className="admin-order-card-list">
             {visibleOrders.map((order) => {
@@ -413,6 +435,7 @@ export function AdminOrdersPage() {
                         </>
                       ) : (
                         <select
+                          aria-label={`${order.orderNumber} sipariş durumu`}
                           className="ui-select"
                           onChange={(event) => void handleStatusChange(order, event.target.value)}
                           value={order.status.toUpperCase()}
@@ -494,10 +517,10 @@ export function AdminOrdersPage() {
                     </section>
 
                     <section className="admin-order-card__section admin-order-card__section--actions">
-                      <span>Aksiyon</span>
+                      <span>İşlemler</span>
                       <div className="admin-order-card__actions">
-                        <button className="admin-table-action" onClick={() => void openDetail(order)} type="button">
-                          Detay
+                        <button className="admin-table-action admin-table-action--accent" onClick={() => void openDetail(order)} type="button">
+                          Detay <AdminIcon name="arrow" />
                         </button>
                         {order.isAttemptReview ? null : (
                         <>
@@ -505,7 +528,8 @@ export function AdminOrdersPage() {
                           {invoiceUploadingOrderId === order.id ? 'Yükleniyor...' : 'Fatura Yükle'}
                           <input
                             accept="application/pdf"
-                            hidden
+                            className="visually-hidden"
+                            disabled={invoiceUploadingOrderId === order.id}
                             onChange={(event) => {
                               void handleInvoiceUpload(order, event.target.files?.[0]);
                               event.currentTarget.value = '';
@@ -536,137 +560,133 @@ export function AdminOrdersPage() {
             })}
           </div>
         )}
-      </div>
+      </section>
       )}
       {refundOrder ? (
-        <div className="admin-modal-backdrop" role="presentation">
-          <div aria-modal="true" className="admin-modal" role="dialog">
-            <div className="admin-card__head">
-              <h2>{refundRequest ? 'Müşteri İade Talebi' : 'PayTR İadesi'}</h2>
-              <p>
-                {refundOrder.orderNumber} için en fazla {formatCurrency(refundOrder.refundableAmount, 'tr')} iade edilebilir.
-              </p>
+        <AdminDialog busy={refunding} labelledBy="admin-refund-title" onDismiss={() => setRefundOrder(null)}>
+          <div className="admin-card__head">
+            <h2 id="admin-refund-title">{refundRequest ? 'Müşteri İade Talebi' : 'PayTR İadesi'}</h2>
+            <p>
+              {refundOrder.orderNumber} için en fazla {formatCurrency(refundOrder.refundableAmount, 'tr')} iade edilebilir.
+            </p>
+          </div>
+          {pendingRefundRequests.length > 0 && !refundRequest ? (
+            <div className="refund-history-list">
+              {pendingRefundRequests.map((request) => (
+                <button className="refund-admin-request" key={request.id} onClick={() => openRefundModal(refundOrder, request)} type="button">
+                  <span>
+                    <strong>{request.customerReason ?? 'Müşteri iade talebi'}</strong>
+                    <small>{request.customerNote}</small>
+                  </span>
+                  <strong>{formatCurrency(request.amount, 'tr')}</strong>
+                </button>
+              ))}
             </div>
-            {pendingRefundRequests.length > 0 && !refundRequest ? (
-              <div className="refund-history-list">
-                {pendingRefundRequests.map((request) => (
-                  <button className="refund-admin-request" key={request.id} onClick={() => openRefundModal(refundOrder, request)} type="button">
-                    <span>
-                      <strong>{request.customerReason ?? 'Müşteri iade talebi'}</strong>
-                      <small>{request.customerNote}</small>
-                    </span>
-                    <strong>{formatCurrency(request.amount, 'tr')}</strong>
-                  </button>
+          ) : null}
+          <div className="admin-form-grid">
+            <InputField
+              disabled={Boolean(refundRequest) || selectedRefundItems.length > 0}
+              label="İade Tutarı"
+              min="1"
+              onChange={(e) => setRefundAmount(e.target.value)}
+              step="0.01"
+              type="number"
+              value={selectedRefundItems.length > 0 ? String(selectedRefundTotal) : refundAmount}
+            />
+            <label className="admin-field">
+              <span>Stok</span>
+              <label className="checkout-check">
+                <input checked={refundRestock && canRestockRefund} disabled={!canRestockRefund} onChange={(e) => setRefundRestock(e.target.checked)} type="checkbox" />
+                <span>Ürünleri stoka geri ekle</span>
+              </label>
+              {!canRestockRefund ? <small>Stok geri ekleme için ürün/adet seçimi veya tam iade gerekir.</small> : null}
+            </label>
+            {!refundRequest ? (
+              <div className="full refund-picker-list">
+                {refundOrder.items.map((item) => (
+                  <label className={`refund-picker-item ${item.refundableQuantity <= 0 ? 'is-disabled' : ''}`} key={item.id}>
+                    <div>
+                      <strong>{item.productName}</strong>
+                      <span>En fazla {item.refundableQuantity} adet · {formatCurrency(item.unitPrice, 'tr')}</span>
+                    </div>
+                    <input
+                      disabled={item.refundableQuantity <= 0}
+                      max={item.refundableQuantity}
+                      min="0"
+                      onChange={(event) => {
+                        setRefundQuantities((current) => ({ ...current, [item.id]: Number(event.target.value) }));
+                      }}
+                      type="number"
+                      value={refundQuantities[item.id] ?? 0}
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <div className="full refund-history-list">
+                <div className="refund-admin-note">
+                  <strong>{refundRequest.customerReason}</strong>
+                  <p>{refundRequest.customerNote}</p>
+                </div>
+                {refundRequest.items?.map((item) => {
+                  const orderItem = refundOrder.items.find((entry) => entry.id === item.orderItemId);
+                  return (
+                    <div className="refund-history-item" key={item.id}>
+                      <div>
+                        <strong>{orderItem?.productName ?? item.productId}</strong>
+                        <span>{item.quantity} adet</span>
+                      </div>
+                      <strong>{formatCurrency(item.lineTotal, 'tr')}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="full">
+              <textarea aria-label="İade sebebi" className="ui-textarea" onChange={(e) => setRefundReason(e.target.value)} placeholder="İade sebebi" value={refundReason} />
+            </div>
+            {(refundRequest || pendingRefundRequests.length > 0) ? (
+              <div className="full refund-history-list">
+                <div className="refund-admin-note">
+                  <strong>İade Kargo Kodu (RMA)</strong>
+                  <p>Müşteri, ürünü Yurtiçi Kargo şubesine bu kodla ücretsiz gönderir; kod sipariş detayında müşteriye de görünür.</p>
+                </div>
+                {(refundRequest ? [refundRequest] : pendingRefundRequests).map((refund) => (
+                  <div className="refund-history-item" key={refund.id}>
+                    <div>
+                      <strong>{refund.returnCode ? `Kod: ${refund.returnCode}` : 'Kod oluşturulmadı'}</strong>
+                      <span>{refund.returnCodeValidUntil ? `Geçerlilik: ${formatDate(refund.returnCodeValidUntil, 'tr')}` : 'Üretim bekliyor'}</span>
+                    </div>
+                    {refund.returnCode ? null : (
+                      <button
+                        className="admin-table-action"
+                        disabled={returnCodeBusyId === refund.id}
+                        onClick={() => void handleCreateReturnCode(refund)}
+                        type="button"
+                      >
+                        {returnCodeBusyId === refund.id ? 'Oluşturuluyor...' : 'İade Kodu Oluştur'}
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             ) : null}
-            <div className="admin-form-grid">
-              <InputField
-                disabled={Boolean(refundRequest) || selectedRefundItems.length > 0}
-                label="İade Tutarı"
-                min="1"
-                onChange={(e) => setRefundAmount(e.target.value)}
-                step="0.01"
-                type="number"
-                value={selectedRefundItems.length > 0 ? String(selectedRefundTotal) : refundAmount}
-              />
-              <label className="admin-field">
-                <span>Stok</span>
-                <label className="checkout-check">
-                  <input checked={refundRestock && canRestockRefund} disabled={!canRestockRefund} onChange={(e) => setRefundRestock(e.target.checked)} type="checkbox" />
-                  <span>Ürünleri stoka geri ekle</span>
-                </label>
-                {!canRestockRefund ? <small>Stok geri ekleme için ürün/adet seçimi veya tam iade gerekir.</small> : null}
-              </label>
-              {!refundRequest ? (
-                <div className="full refund-picker-list">
-                  {refundOrder.items.map((item) => (
-                    <label className={`refund-picker-item ${item.refundableQuantity <= 0 ? 'is-disabled' : ''}`} key={item.id}>
-                      <div>
-                        <strong>{item.productName}</strong>
-                        <span>En fazla {item.refundableQuantity} adet · {formatCurrency(item.unitPrice, 'tr')}</span>
-                      </div>
-                      <input
-                        disabled={item.refundableQuantity <= 0}
-                        max={item.refundableQuantity}
-                        min="0"
-                        onChange={(event) => {
-                          setRefundQuantities((current) => ({ ...current, [item.id]: Number(event.target.value) }));
-                        }}
-                        type="number"
-                        value={refundQuantities[item.id] ?? 0}
-                      />
-                    </label>
-                  ))}
-                </div>
-              ) : (
-                <div className="full refund-history-list">
-                  <div className="refund-admin-note">
-                    <strong>{refundRequest.customerReason}</strong>
-                    <p>{refundRequest.customerNote}</p>
-                  </div>
-                  {refundRequest.items?.map((item) => {
-                    const orderItem = refundOrder.items.find((entry) => entry.id === item.orderItemId);
-                    return (
-                      <div className="refund-history-item" key={item.id}>
-                        <div>
-                          <strong>{orderItem?.productName ?? item.productId}</strong>
-                          <span>{item.quantity} adet</span>
-                        </div>
-                        <strong>{formatCurrency(item.lineTotal, 'tr')}</strong>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="full">
-                <textarea className="ui-textarea" onChange={(e) => setRefundReason(e.target.value)} placeholder="İade sebebi" value={refundReason} />
-              </div>
-              {(refundRequest || pendingRefundRequests.length > 0) ? (
-                <div className="full refund-history-list">
-                  <div className="refund-admin-note">
-                    <strong>İade Kargo Kodu (RMA)</strong>
-                    <p>Müşteri, ürünü Yurtiçi Kargo şubesine bu kodla ücretsiz gönderir; kod sipariş detayında müşteriye de görünür.</p>
-                  </div>
-                  {(refundRequest ? [refundRequest] : pendingRefundRequests).map((refund) => (
-                    <div className="refund-history-item" key={refund.id}>
-                      <div>
-                        <strong>{refund.returnCode ? `Kod: ${refund.returnCode}` : 'Kod oluşturulmadı'}</strong>
-                        <span>{refund.returnCodeValidUntil ? `Geçerlilik: ${formatDate(refund.returnCodeValidUntil, 'tr')}` : 'Üretim bekliyor'}</span>
-                      </div>
-                      {refund.returnCode ? null : (
-                        <button
-                          className="admin-table-action"
-                          disabled={returnCodeBusyId === refund.id}
-                          onClick={() => void handleCreateReturnCode(refund)}
-                          type="button"
-                        >
-                          {returnCodeBusyId === refund.id ? 'Oluşturuluyor...' : 'İade Kodu Oluştur'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <div className="admin-modal-actions">
-              <button className="admin-table-action" disabled={refunding} onClick={() => setRefundOrder(null)} type="button">
-                Vazgeç
-              </button>
-              <button className="admin-table-action admin-table-action--danger" disabled={refunding} onClick={() => void handleRefund()} type="button">
-                {refunding ? 'İade Ediliyor...' : 'İadeyi Onayla'}
-              </button>
-            </div>
           </div>
-        </div>
+          <div className="admin-modal-actions">
+            <button className="admin-table-action" disabled={refunding} onClick={() => setRefundOrder(null)} type="button">
+              Vazgeç
+            </button>
+            <button className="admin-table-action admin-table-action--danger" disabled={refunding} onClick={() => void handleRefund()} type="button">
+              {refunding ? 'İade Ediliyor...' : 'İadeyi Onayla'}
+            </button>
+          </div>
+        </AdminDialog>
       ) : null}
       {detailOrder ? (
-        <div className="admin-modal-backdrop" role="presentation">
-          <div aria-modal="true" className="admin-modal admin-order-detail-modal" role="dialog">
+        <AdminDialog className="admin-order-detail-modal" labelledBy="admin-order-detail-title" onDismiss={() => setDetailOrder(null)}>
             <div className="admin-card__head admin-card__head--row">
               <div>
-                <h2>Sipariş Detayı</h2>
-                <p>Fatura, teslimat, kargo ve ürün kalemleri tek ekranda sadeleştirildi.</p>
+                <h2 id="admin-order-detail-title">Sipariş detayı</h2>
               </div>
               <button className="admin-table-action" onClick={() => setDetailOrder(null)} type="button">
                 Kapat
@@ -824,8 +844,7 @@ export function AdminOrdersPage() {
                 })}
               </div>
             </div>
-          </div>
-        </div>
+        </AdminDialog>
       ) : null}
     </div>
   );

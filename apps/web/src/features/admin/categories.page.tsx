@@ -231,7 +231,7 @@ export function AdminCategoriesPage() {
         </div>
       </div>
 
-      <div className="admin-card">
+      <div className="admin-card admin-card--flush">
         <div className="admin-card__head">
           <h2>Mevcut Kategoriler</h2>
         </div>
@@ -245,7 +245,7 @@ export function AdminCategoriesPage() {
         ) : categories.length === 0 ? (
           <EmptyState description="Henüz kategori eklenmemiş." title="Kategori yok" />
         ) : (
-          <div className="admin-table admin-table--flat">
+          <div aria-label="Kategoriler tablosu" className="admin-table admin-table--flat" role="region" tabIndex={0}>
             <table>
               <thead>
                 <tr>
@@ -263,14 +263,14 @@ export function AdminCategoriesPage() {
                       {editingId === category.id ? (
                         <>
                           <td>
-                            <input className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, name: event.target.value }))} value={editDraft.name} />
+                            <input aria-label="Kategori adı" className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, name: event.target.value }))} value={editDraft.name} />
                           </td>
                           <td>
-                            <input className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, slug: event.target.value }))} value={editDraft.slug} />
+                            <input aria-label="Kategori adresi" className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, slug: event.target.value }))} value={editDraft.slug} />
                           </td>
                           <td>
                             <div className="admin-category-image-field">
-                              <input className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, heroImageUrl: event.target.value }))} value={editDraft.heroImageUrl} />
+                              <input aria-label="Kategori kapak görseli adresi" className="ui-input" onChange={(event) => setEditDraft((v) => ({ ...v, heroImageUrl: event.target.value }))} value={editDraft.heroImageUrl} />
                               <label className="media-tile__upload">
                                 {uploadingKey === category.id ? 'Yükleniyor...' : 'Yükle'}
                                 <input

@@ -88,10 +88,7 @@ export function AdminBrandsPage() {
       <div className="admin-headline">
         <div>
           <h1>Markalar</h1>
-          <p>
-            Markalar ürün kartlarındaki serbest metin alanından türer; burada listelenen her marka, o markayı taşıyan ürün
-            sayısıyla birlikte gelir. Yeniden adlandırma tüm ürünlerde markayı değiştirir.
-          </p>
+          <p>Ürün markalarını yönetin. Marka adındaki değişiklik bağlı ürünlere de uygulanır.</p>
         </div>
       </div>
 
@@ -102,6 +99,7 @@ export function AdminBrandsPage() {
         </div>
         <div className="admin-inline-form">
           <input
+            aria-label="Yeni marka adı"
             className="ui-input"
             onChange={(event) => setBrandName(event.target.value)}
             onKeyDown={(event) => {
@@ -110,7 +108,7 @@ export function AdminBrandsPage() {
                 void handleCreate();
               }
             }}
-            placeholder="Örn. DJI, GoPro, Insta360"
+            placeholder="Marka adı"
             value={brandName}
           />
           <Button disabled={busy || !brandName.trim()} onClick={() => void handleCreate()}>
@@ -119,7 +117,7 @@ export function AdminBrandsPage() {
         </div>
       </div>
 
-      <div className="admin-card">
+      <div className="admin-card admin-card--flush">
         <div className="admin-card__head">
           <h2>Mevcut Markalar</h2>
           <p>Yeniden adlandırma o markayı taşıyan tüm ürünleri günceller. Ürünü olmayan markalar silinebilir.</p>
@@ -134,7 +132,7 @@ export function AdminBrandsPage() {
         ) : brands.length === 0 ? (
           <EmptyState description="Henüz ürün eklenmemiş." title="Marka yok" />
         ) : (
-          <div className="admin-table admin-table--flat">
+          <div aria-label="Markalar tablosu" className="admin-table admin-table--flat" role="region" tabIndex={0}>
             <table>
               <thead>
                 <tr>
@@ -149,7 +147,7 @@ export function AdminBrandsPage() {
                     {renamingId === item.brand ? (
                       <>
                         <td>
-                          <input className="ui-input" onChange={(event) => setNewName(event.target.value)} value={newName} />
+                          <input aria-label="Marka adı" className="ui-input" onChange={(event) => setNewName(event.target.value)} value={newName} />
                         </td>
                         <td style={{ textAlign: 'center' }}>{item.productCount}</td>
                         <td style={{ textAlign: 'right' }}>

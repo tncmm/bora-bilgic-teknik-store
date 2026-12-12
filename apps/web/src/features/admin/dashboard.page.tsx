@@ -1,176 +1,165 @@
-import { Button, EmptyState, StatCard } from '@bora/ui';
+import { Button, EmptyState } from '@bora/ui';
 import type { DashboardMetrics, Order, Product } from '@bora/types';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useSession } from '../../app/providers/SessionProvider';
 import { api } from '../../shared/api/client';
+import { AdminIcon, type AdminIconName } from '../../shared/components/AdminIcon';
 import { formatCurrency, formatDate } from '../../shared/lib/format';
 import { translateCategoryName, translatePaymentStatus } from '../../shared/lib/i18n';
+import { ProductThumbnail } from './admin-ui';
 
 type AdminOrder = Order & { customer: string; email: string };
 
 const LOW_STOCK_THRESHOLD = 3;
-
-const emptyMetrics: DashboardMetrics = {
-  totalSales: 0,
-  newOrders: 0,
-  activeInventory: 0,
-  lowStockCount: 0,
-  totalOrders: 0,
-  paidOrders: 0,
-  pendingRefundRequests: 0,
-};
+const count = new Intl.NumberFormat('tr-TR');
 
 export function AdminDashboardPage() {
   const { token } = useSession();
-  const [metrics, setMetrics] = useState<DashboardMetrics>(emptyMetrics);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<{ metrics: DashboardMetrics; products: Product[]; orders: AdminOrder[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!token) return;
 
-    void (async () => {
-      setLoading(true);
+    let active = true;
+    void Promise.all([
+      api.getAdminDashboard(token),
+      api.getAdminProducts(token),
+      api.getAdminOrders(token),
+    ]).then(([metrics, products, orders]) => {
+      if (!active) return;
+      setData({ metrics, products, orders });
       setError(null);
-      try {
-        const [nextMetrics, nextProducts, nextOrders] = await Promise.all([
-          api.getAdminDashboard(token),
-          api.getAdminProducts(token),
-          api.getAdminOrders(token),
-        ]);
-        setMetrics(nextMetrics);
-        setProducts(nextProducts);
-        setOrders(nextOrders);
-      } catch (nextError) {
-        setError((nextError as Error).message);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [token]);
+    }).catch((nextError: Error) => {
+      if (active) setError(nextError.message);
+    });
+    return () => { active = false; };
+  }, [attempt, token]);
 
-  const lowStockProducts = useMemo(
-    () => products.filter((product) => product.stock <= LOW_STOCK_THRESHOLD).sort((a, b) => a.stock - b.stock).slice(0, 6),
-    [products],
-  );
+  const metrics = data?.metrics;
+  const orders = data?.orders.filter((order) => !order.isAttemptReview) ?? [];
+  const lowStockProducts = (data?.products ?? [])
+    .filter((product) => product.stock <= LOW_STOCK_THRESHOLD)
+    .sort((a, b) => a.stock - b.stock)
+    .slice(0, 6);
   const recentOrders = orders.slice(0, 5);
-  const paidOrdersFallback = orders.filter((order) => ['paid', 'partially_refunded', 'refunded'].includes(order.paymentStatus)).length;
-  const pendingRefundFallback = orders.reduce((count, order) => count + (order.refunds?.filter((refund) => refund.status === 'pending').length ?? 0), 0);
-  const visibleMetrics = {
-    ...metrics,
-    totalOrders: metrics.totalOrders || orders.length,
-    paidOrders: metrics.paidOrders || paidOrdersFallback,
-    pendingRefundRequests: metrics.pendingRefundRequests || pendingRefundFallback,
-  };
+  const paidOrders = metrics?.paidOrders ?? orders.filter((order) => ['paid', 'partially_refunded', 'refunded'].includes(order.paymentStatus)).length;
+  const pendingRefunds = metrics?.pendingRefundRequests ?? orders.reduce((total, order) => total + (order.refunds?.filter((refund) => refund.status === 'pending').length ?? 0), 0);
+
+  const cards: { title: string; value: string; hint: string; icon: AdminIconName; tone: string; to: string }[] = [
+    { title: 'Toplam satış', value: formatCurrency(metrics?.totalSales ?? 0, 'tr'), hint: 'Ödemesi tamamlanan siparişler', icon: 'sales', tone: 'green', to: '/admin/siparisler' },
+    { title: 'Toplam sipariş', value: count.format(metrics?.totalOrders ?? orders.length), hint: 'Tüm sipariş kayıtları', icon: 'orders', tone: 'blue', to: '/admin/siparisler' },
+    { title: 'Ödenen siparişler', value: count.format(paidOrders), hint: 'Ödemesi alınan siparişler', icon: 'check', tone: 'purple', to: '/admin/siparisler?odeme=alindi' },
+    { title: 'Yeni siparişler', value: count.format(metrics?.newOrders ?? 0), hint: 'İşlem bekleyen siparişler', icon: 'clock', tone: 'amber', to: '/admin/siparisler?islem=yeni' },
+    { title: 'Toplam stok', value: count.format(metrics?.activeInventory ?? 0), hint: 'Envanterdeki toplam adet', icon: 'products', tone: 'blue', to: '/admin/urunler' },
+    { title: 'Bekleyen iadeler', value: count.format(pendingRefunds), hint: 'Onay bekleyen iade talepleri', icon: 'refund', tone: 'rose', to: '/admin/siparisler?islem=iade' },
+  ];
 
   return (
-    <div className="admin-page">
-      <div className="admin-dashboard-hero">
+    <div className="admin-page admin-dashboard">
+      <header className="admin-headline">
         <div>
-          <span className="detail-chip">Yönetim Paneli</span>
-          <h1>Genel Bakış</h1>
-          <p>Siparişleri, satışları, stok uyarılarını ve bekleyen iade taleplerini tek yerden takip edin.</p>
+          <h1>Genel bakış</h1>
+          <p>Satışları, son siparişleri ve kritik stokları takip edin.</p>
         </div>
         <div className="admin-headline__actions">
-          <Link to="/admin/urunler/yeni">
-            <Button>+ Yeni Ürün</Button>
-          </Link>
-          <Link to="/admin/markalar">
-            <Button variant="secondary">Marka Ekle</Button>
+          <Link className="ui-button ui-button--primary" to="/admin/urunler/yeni">
+            <AdminIcon name="plus" /> Yeni ürün
           </Link>
         </div>
-      </div>
+      </header>
 
       {error ? (
-        <div className="admin-alert-error" role="alert">
-          Genel bakış verileri yüklenemedi: {error}
+        <div className="admin-alert-error admin-alert-error--actions" role="alert">
+          <span>Genel bakış yüklenemedi. {error}</span>
+          <Button onClick={() => { setError(null); setAttempt((current) => current + 1); }} variant="secondary">Tekrar dene</Button>
         </div>
       ) : null}
 
-      <div className="admin-grid admin-grid--six">
-        <StatCard hint="Ödemesi tamamlanan siparişlerden" title="Toplam Satış" value={formatCurrency(visibleMetrics.totalSales, 'tr')} />
-        <StatCard hint="Tüm sipariş kayıtları" title="Sipariş" value={`${visibleMetrics.totalOrders}`} />
-        <StatCard hint="Ödeme alınan siparişler" title="Ödenmiş" value={`${visibleMetrics.paidOrders}`} />
-        <StatCard hint="İşlem bekleyen ödenmiş siparişler" title="Yeni" value={`${visibleMetrics.newOrders}`} />
-        <StatCard hint="Ürünlerdeki toplam stok" title="Stok" value={`${visibleMetrics.activeInventory}`} />
-        <StatCard hint="Admin onayı bekleyen iadeler" title="İade Talebi" value={`${visibleMetrics.pendingRefundRequests}`} />
-      </div>
+      <section aria-busy={!data && !error} aria-label="Mağaza göstergeleri" className="admin-metric-grid">
+        {cards.map((card) => (
+          <Link className="admin-metric" key={card.title} to={card.to}>
+            <div className="admin-metric__top">
+              <span className={`admin-metric__icon admin-metric__icon--${card.tone}`}><AdminIcon name={card.icon} /></span>
+              <AdminIcon name="arrow" />
+            </div>
+            <span className="admin-metric__label">{card.title}</span>
+            <strong>{data ? card.value : '—'}</strong>
+            <span className="admin-metric__hint">{card.hint}</span>
+          </Link>
+        ))}
+      </section>
 
-      {loading ? (
-        <div className="admin-card">
-          <p className="text-muted">Genel bakış yükleniyor...</p>
-        </div>
-      ) : null}
+      {data ? (
+        <div className="admin-dashboard-columns">
+          <section className="admin-card admin-card--flush">
+            <header className="admin-card__head admin-card__head--row">
+              <div>
+                <h2>Son siparişler</h2>
+                <p>En yeni sipariş kayıtları</p>
+              </div>
+              <Link className="admin-text-link" to="/admin/siparisler">Tümünü gör <AdminIcon name="arrow" /></Link>
+            </header>
+            {recentOrders.length === 0 ? (
+              <EmptyState description="Yeni siparişler burada görünecek." title="Henüz sipariş yok" />
+            ) : (
+              <ul className="admin-dashboard-list">
+                {recentOrders.map((order) => (
+                  <li key={order.id}>
+                    <Link className="admin-dashboard-order" to={`/admin/siparisler?ara=${encodeURIComponent(order.orderNumber)}`}>
+                      <span className="admin-order-symbol"><AdminIcon name="orders" /></span>
+                      <div className="admin-row-title">
+                        <strong>{order.orderNumber}</strong>
+                        <small>{order.customer} · {formatDate(order.createdAt, 'tr')}</small>
+                      </div>
+                      <div className="admin-dashboard-order__amount">
+                        <strong>{formatCurrency(order.total, 'tr')}</strong>
+                        <span className={`order-badge order-badge--payment-${order.paymentStatus}`}>
+                          {translatePaymentStatus('tr', order.paymentStatus)}
+                        </span>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-      <div className="admin-dashboard-columns">
-        <div className="admin-card">
-          <div className="admin-card__head admin-card__head--row">
-            <div>
-              <h2>Son Siparişler</h2>
-              <p>Sipariş sayfasındaki son kayıtların kısa özeti.</p>
-            </div>
-            <Link to="/admin/siparisler">
-              <Button variant="secondary">Tümünü Gör</Button>
-            </Link>
-          </div>
-          {recentOrders.length === 0 ? (
-            <EmptyState description="Sipariş geldiğinde burada hızlıca görünür." title="Sipariş yok" />
-          ) : (
-            <div className="admin-dashboard-list">
-              {recentOrders.map((order) => (
-                <Link className="admin-dashboard-order" key={order.id} to="/admin/siparisler">
-                  <div>
-                    <strong>{order.orderNumber}</strong>
-                    <span>{order.customer} · {formatDate(order.createdAt, 'tr')}</span>
-                  </div>
-                  <div>
-                    <span className={`order-badge order-badge--payment-${order.paymentStatus}`}>
-                      {translatePaymentStatus('tr', order.paymentStatus)}
-                    </span>
-                    <strong>{formatCurrency(order.total, 'tr')}</strong>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
+          <section className="admin-card admin-card--flush">
+            <header className="admin-card__head admin-card__head--row">
+              <div>
+                <h2>Stok uyarıları</h2>
+                <p>{LOW_STOCK_THRESHOLD} adet ve altındaki ürünler</p>
+              </div>
+              <Link className="admin-text-link" to="/admin/urunler?stok=az">Ürünlere git <AdminIcon name="arrow" /></Link>
+            </header>
+            {lowStockProducts.length === 0 ? (
+              <EmptyState description="Düşük stoklu ürünler burada görünecek." title="Kritik stokta ürün yok" />
+            ) : (
+              <ul className="admin-dashboard-list">
+                {lowStockProducts.map((product) => (
+                  <li key={product.id}>
+                    <Link className="admin-lowstock-row" to={`/admin/urunler/${product.id}`}>
+                      <ProductThumbnail product={product} />
+                      <div className="admin-row-title">
+                        <strong>{product.name}</strong>
+                        <small>{translateCategoryName('tr', product.category.slug, product.category.name)}</small>
+                      </div>
+                      <span className={product.stock === 0 ? 'order-badge order-badge--payment-failed' : 'order-badge order-badge--payment-pending'}>
+                        {product.stock === 0 ? 'Tükendi' : `${product.stock} adet`}
+                      </span>
+                      <AdminIcon name="chevron" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
-
-        <div className="admin-card">
-          <div className="admin-card__head admin-card__head--row">
-            <div>
-              <h2>Stok Uyarıları</h2>
-              <p>Stoğu {LOW_STOCK_THRESHOLD} ve altında olan ürünler.</p>
-            </div>
-            <Link to="/admin/urunler">
-              <Button variant="secondary">Ürünler</Button>
-            </Link>
-          </div>
-          {lowStockProducts.length === 0 ? (
-            <p className="text-muted">Kritik stokta ürün yok.</p>
-          ) : (
-            <div className="admin-lowstock-list">
-              {lowStockProducts.map((product) => (
-                <div className="admin-lowstock-row" key={product.id}>
-                  <div>
-                    <strong>{product.name}</strong>
-                    <span className="text-muted">{translateCategoryName('tr', product.category.slug, product.category.name)}</span>
-                  </div>
-                  <span className={product.stock === 0 ? 'order-badge order-badge--payment-failed' : 'order-badge order-badge--payment-pending'}>
-                    {product.stock === 0 ? 'Tükendi' : `${product.stock} adet`}
-                  </span>
-                  <Link to={`/admin/urunler/${product.id}`}>
-                    <Button variant="secondary">Düzenle</Button>
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      ) : !error ? <p className="admin-loading" role="status">Genel bakış yükleniyor…</p> : null}
     </div>
   );
 }
